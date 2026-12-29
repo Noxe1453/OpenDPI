@@ -10,6 +10,7 @@ data class DpiProfile(
 
 object DpiProfiles {
     const val ID_SMART_AUTO = "smart_auto"
+    const val ID_AUTO_ONLY_BLOCKED = "auto_only_blocked"
     const val ID_GAMING_LOW_PING = "gaming_low_ping"
     const val ID_TURK_TELEKOM = "turk_telekom"
     const val ID_SUPERONLINE = "superonline"
@@ -21,39 +22,45 @@ object DpiProfiles {
     val presets: List<DpiProfile> = listOf(
         DpiProfile(
             id = ID_SMART_AUTO,
-            name = "Otomatik Akıllı (Önerilen • Düşük Ping)",
-            subtitle = "0 ms ek gecikmeli TLS bölme + oyun UDP'sine dokunmaz, gerekirse otomatik fallback",
-            args = "-r 1+s -M h,d,r -A t,r,s -o 1 -r 1+s -M h,d,r -A t,r,s -d 1 -r 1+s -M h,d,r -A t,r,s -f -1 -t 5 -n www.google.com -r 1+s"
+            name = "Otomatik Akıllı (Önerilen • %100 Uyumlu)",
+            subtitle = "TikTok/Instagram/Oyun uyumlu TCP SNI bölme + gerekirse kademeli OOB/TLSRec/Fake",
+            args = "-s 1+s -M h,d,r -A t,r,s -o 1 -s 1+s -M h,d,r -A t,r,s -r 1+s -o 1 -A t,r,s -d 1 -r 1+s -A t,r,s -f -1 -t 5 -n www.google.com -s 1+s"
+        ),
+        DpiProfile(
+            id = ID_AUTO_ONLY_BLOCKED,
+            name = "Sadece Engellilere Uygula (Pasif Akıllı)",
+            subtitle = "TikTok, banka ve açık sitelere hiç dokunmaz; yalnızca İSS engelinde devreye girer",
+            args = "-T 2 -A t,r,s -s 1+s -M h,d,r -A t,r,s -o 1 -r 1+s -A t,r,s -d 1 -r 1+s"
         ),
         DpiProfile(
             id = ID_GAMING_LOW_PING,
             name = "Oyun & Ultra Düşük Ping (Roblox / Discord)",
-            subtitle = "Sıfır UDP müdahalesi (saf oyun pingi) + 0 ms TLS bölme",
-            args = "-r 1+s -M h,r -A t,r,s -s 1+s -r 1+s -A t,r,s -o 1 -r 1+s"
+            subtitle = "Sıfır UDP müdahalesi + TikTok/oyun uyumlu hafif TCP SNI bölme",
+            args = "-s 1+s -M h,r -A t,r,s -o 1 -s 1+s -A t,r,s -r 1+s -o 1"
         ),
         DpiProfile(
             id = ID_TURK_TELEKOM,
             name = "Türk Telekom / Mobil",
             subtitle = "TT Ev İnterneti, TT Mobil, BİMcell, Pttcell için optimize",
-            args = "-r 1+s -o 1+s -M h,d,r -a 2 -A t,r,s -d 1 -r 1+s -a 2 -A t,r,s -f -1 -t 5 -n www.google.com -s 1+s -a 2"
+            args = "-s 1+s -o 1 -M h,d,r -A t,r,s -r 1+s -d 1 -A t,r,s -f -1 -t 5 -n www.google.com -s 1+s"
         ),
         DpiProfile(
             id = ID_SUPERONLINE,
             name = "Superonline / Turkcell",
-            subtitle = "Superonline Fiber ve Turkcell mobil DPI filtresi için",
-            args = "-o 1 -r 1+s -s 2+s -M h,d,r -a 2 -A t,r,s -q 1 -r 1+s -a 3 -A t,r,s -f -1 -t 4 -n www.google.com -r 1+s -a 3"
+            subtitle = "Superonline Fiber ve Turkcell mobil DPI filtresi için (TikTok uyumlu)",
+            args = "-s 2+s -M h,d,r -A t,r,s -o 1 -s 2+s -A t,r,s -r 1+s -q 1 -A t,r,s -f -1 -t 4 -n www.google.com -r 1+s"
         ),
         DpiProfile(
             id = ID_VODAFONE,
             name = "Vodafone Ev & Mobil",
             subtitle = "Vodafone sabit ve mobil hatlar için SNI bölme + fallback",
-            args = "-r 1+s -s 1+s -M h,d,r -a 2 -A t,r,s -d 1 -r 1+s -a 2 -A t,r,s -o 1 -r 1+s -a 2"
+            args = "-s 1+s -M h,d,r -A t,r,s -d 1 -s 1+s -A t,r,s -o 1 -r 1+s"
         ),
         DpiProfile(
             id = ID_LIGHT_FAST,
             name = "Hafif & Ultra Hızlı",
             subtitle = "TurkNet, Kablonet ve hafif DPI uygulayan ağlar için",
-            args = "-r 1+s -M h,r -a 1 -A t,r,s -s 1 -r 1+s -a 1"
+            args = "-s 1 -M h,r -A t,r,s -s 1+s -o 1"
         ),
         DpiProfile(
             id = ID_AGGRESSIVE,
@@ -65,7 +72,7 @@ object DpiProfiles {
             id = ID_CUSTOM,
             name = "Özel Profil",
             subtitle = "Kendi ByeDPI / ciadpi parametrelerini kullan",
-            args = "-r 1+s -o 1 -a 1",
+            args = "-s 1+s -o 1",
             isCustom = true
         )
     )
@@ -114,7 +121,7 @@ object DpiProfiles {
         listenHost: String = "127.0.0.1",
         listenPort: Int,
         profileArgs: String,
-        maxConnections: Int = 1024,
+        maxConnections: Int = 2048,
         bufferSize: Int = 32768,
         awaitIntervalMs: Int = 1,
         excludedDomainsFilePath: String? = null

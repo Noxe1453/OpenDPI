@@ -115,7 +115,10 @@ data class AppSettings(
     companion object {
         val DEFAULT_EXCLUDED_DOMAINS: Set<String> = setOf(
             "turkiye.gov.tr",
-            "giris.turkiye.gov.tr"
+            "giris.turkiye.gov.tr",
+            "tiktok.com",
+            "tiktokv.com",
+            "tiktokcdn.com"
         )
     }
 }

@@ -90,8 +90,6 @@ class DnsAdBlocker(
             "pangleglobal.com",
             "ads.tiktok.com",
             "analytics.tiktok.com",
-            "business-api.tiktok.com",
-            "log-va.tiktokv.com",
             // Analytics & Attribution trackers
             "adjust.com",
             "appsflyer.com",
