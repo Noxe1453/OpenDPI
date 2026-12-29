@@ -55,7 +55,10 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val settings by viewModel.settings.collectAsState()
-            OpenDpiTheme(themeMode = settings.themeMode) {
+            OpenDpiTheme(
+                themeMode = settings.themeMode,
+                accentSkin = settings.accentSkin
+            ) {
                 OpenDpiApp(
                     viewModel = viewModel,
                     onToggleVpn = { toggleVpn() },

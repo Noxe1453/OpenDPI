@@ -1,18 +1,28 @@
 package com.opendpi.app.ui.components
 
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.SpringSpec
+import androidx.compose.animation.core.TweenSpec
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -25,38 +35,57 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.opendpi.app.ui.theme.LocalOpenDpiPalette
+import com.opendpi.app.ui.theme.LocalReducedMotion
 
 /**
- * Fluid spring specifications following Apple's WWDC Designing Fluid Interfaces:
- * - Default UI transitions are critically damped (dampingRatio = 1.0, no distraction/overshoot)
- * - Tactile press release uses a responsive spring that inherits live presentation state
+ * Motion tokens distilled from emil-design-eng & apple-design:
+ * - Strong custom ease-out: cubic-bezier(0.23, 1, 0.32, 1) — never ease-in
+ * - UI transitions strictly <= 240ms; button press 140ms
+ * - Critically damped springs (damping = 1.0) for interruptible tactile interactions
+ * - GPU compositor-only properties (graphicsLayer scale/alpha/rotation)
  */
-object AppleSprings {
-    fun <T> crisp(): SpringSpec<T> = spring(
+object MotionTokens {
+    val EaseOutStrong = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
+    val EaseInOutStrong = CubicBezierEasing(0.77f, 0f, 0.175f, 1f)
+
+    const val DURATION_PRESS_MS = 140
+    const val DURATION_STATE_MS = 200
+    const val DURATION_TRANSITION_MS = 220
+
+    fun <T> stateTween(): TweenSpec<T> = tween(
+        durationMillis = DURATION_STATE_MS,
+        easing = EaseOutStrong
+    )
+
+    fun <T> transitionTween(): TweenSpec<T> = tween(
+        durationMillis = DURATION_TRANSITION_MS,
+        easing = EaseOutStrong
+    )
+
+    fun <T> pressSpring(): SpringSpec<T> = spring(
         dampingRatio = Spring.DampingRatioNoBouncy,
         stiffness = Spring.StiffnessMedium
-    )
-
-    fun <T> smooth(): SpringSpec<T> = spring(
-        dampingRatio = Spring.DampingRatioNoBouncy,
-        stiffness = Spring.StiffnessMediumLow
-    )
-
-    fun <T> subtleBounce(): SpringSpec<T> = spring(
-        dampingRatio = 0.82f,
-        stiffness = Spring.StiffnessMediumLow
     )
 }
 
 /**
- * Instant pointer-down scale feedback with interruptible spring return and optional
- * causal haptic feedback on press-down (Apple HIG §1 Response + §13 Multimodal Feedback).
+ * Zero-relayout, GPU-composited pointer-down feedback with reduced-motion gating
+ * and causal haptic trigger (emil-design-eng + apple-design §1, §13, §14).
  */
 fun Modifier.applePressFeedback(
     pressedScale: Float = 0.97f,
@@ -64,18 +93,26 @@ fun Modifier.applePressFeedback(
     hapticOnPress: Boolean = false,
     onClick: (() -> Unit)? = null
 ): Modifier = composed {
+    val reducedMotion = LocalReducedMotion.current
     var isPressed by remember { mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
+
     val scale by animateFloatAsState(
-        targetValue = if (isPressed && enabled) pressedScale else 1f,
-        animationSpec = AppleSprings.crisp(),
-        label = "applePressScale"
+        targetValue = if (isPressed && enabled && !reducedMotion) pressedScale else 1f,
+        animationSpec = MotionTokens.pressSpring(),
+        label = "gpuPressScale"
+    )
+    val alpha by animateFloatAsState(
+        targetValue = if (isPressed && enabled && reducedMotion) 0.72f else 1f,
+        animationSpec = tween(MotionTokens.DURATION_PRESS_MS, easing = MotionTokens.EaseOutStrong),
+        label = "gpuPressAlpha"
     )
 
     val base = this
         .graphicsLayer {
             scaleX = scale
             scaleY = scale
+            this.alpha = alpha
         }
         .pointerInput(enabled, hapticOnPress) {
             if (!enabled) return@pointerInput
@@ -106,8 +143,65 @@ fun Modifier.applePressFeedback(
 }
 
 /**
- * Apple HIG grouped inset container over pure AMOLED #000000 canvas:
- * subtle #0E0E10 surface, 22.dp continuous corners, crisp 0.75.dp top-lit hairline border.
+ * GPU-cached orbital progress sweep used ONLY while connecting/stopping.
+ * Completely unmounts when idle or connected -> 0% idle battery & GPU cost.
+ */
+@Composable
+fun ConnectingOrbSweep(
+    size: Dp,
+    accentColor: Color,
+    modifier: Modifier = Modifier
+) {
+    val reducedMotion = LocalReducedMotion.current
+    val angle = if (reducedMotion) {
+        0f
+    } else {
+        val transition = rememberInfiniteTransition(label = "orbSweep")
+        val value by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1100, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "orbSweepAngle"
+        )
+        value
+    }
+
+    Box(
+        modifier = modifier
+            .size(size)
+            .drawWithCache {
+                val strokePx = 2.5.dp.toPx()
+                val inset = strokePx / 2f
+                val arcSize = Size(this.size.width - strokePx, this.size.height - strokePx)
+                val sweepBrush = Brush.sweepGradient(
+                    0.0f to Color.Transparent,
+                    0.55f to accentColor.copy(alpha = 0.25f),
+                    1.0f to accentColor
+                )
+                val stroke = Stroke(width = strokePx, cap = StrokeCap.Round)
+                onDrawBehind {
+                    rotate(degrees = angle) {
+                        drawArc(
+                            brush = sweepBrush,
+                            startAngle = 0f,
+                            sweepAngle = 290f,
+                            useCenter = false,
+                            topLeft = Offset(inset, inset),
+                            size = arcSize,
+                            style = stroke
+                        )
+                    }
+                }
+            }
+    )
+}
+
+/**
+ * Precision 16.dp AMOLED surface container (craft-floor: declare elevation once — hairline border
+ * on AMOLED dark, clean surface contrast on Light; no nested cards).
  */
 @Composable
 fun AmoledSection(
@@ -119,18 +213,18 @@ fun AmoledSection(
     Column(modifier = modifier.fillMaxWidth()) {
         if (!title.isNullOrBlank()) {
             Text(
-                text = title.uppercase(),
-                style = MaterialTheme.typography.labelSmall,
-                color = palette.textSecondary,
-                modifier = Modifier.padding(start = 14.dp, bottom = 8.dp)
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = palette.textPrimary,
+                modifier = Modifier.padding(start = 4.dp, bottom = 10.dp)
             )
         }
         Card(
             modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = palette.surfaceCard),
-            border = BorderStroke(0.75.dp, palette.hairline),
-            shape = RoundedCornerShape(22.dp),
-            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+            colors = CardDefaults.cardColors(containerColor = palette.bgSurface),
+            border = if (palette.isDark) BorderStroke(0.75.dp, palette.borderHairline) else null,
+            shape = RoundedCornerShape(16.dp),
+            elevation = CardDefaults.cardElevation(defaultElevation = if (palette.isDark) 0.dp else 1.dp)
         ) {
             Column(
                 modifier = Modifier

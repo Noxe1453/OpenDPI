@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.opendpi.app.dns.DnsAdBlocker
+import com.opendpi.app.model.AccentSkin
 import com.opendpi.app.model.AppLanguage
 import com.opendpi.app.model.AppSettings
 import com.opendpi.app.model.DnsProviders
@@ -40,6 +41,7 @@ class PreferencesRepository(private val context: Context) {
         val IPV6_ENABLED = booleanPreferencesKey("ipv6_enabled")
         val AUTO_START_ON_BOOT = booleanPreferencesKey("auto_start_on_boot")
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val ACCENT_SKIN = stringPreferencesKey("accent_skin")
         val APP_LANGUAGE = stringPreferencesKey("app_language")
         val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
     }
@@ -52,6 +54,10 @@ class PreferencesRepository(private val context: Context) {
         val themeMode = runCatching {
             ThemeMode.valueOf(prefs[Keys.THEME_MODE] ?: ThemeMode.DARK.name)
         }.getOrDefault(ThemeMode.DARK)
+
+        val accentSkin = runCatching {
+            AccentSkin.valueOf(prefs[Keys.ACCENT_SKIN] ?: AccentSkin.EMERALD.name)
+        }.getOrDefault(AccentSkin.EMERALD)
 
         val language = runCatching {
             AppLanguage.valueOf(prefs[Keys.APP_LANGUAGE] ?: AppLanguage.TR.name)
@@ -74,6 +80,7 @@ class PreferencesRepository(private val context: Context) {
             ipv6Enabled = prefs[Keys.IPV6_ENABLED] ?: false,
             autoStartOnBoot = prefs[Keys.AUTO_START_ON_BOOT] ?: false,
             themeMode = themeMode,
+            accentSkin = accentSkin,
             appLanguage = language,
             onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false
         )
@@ -183,6 +190,10 @@ class PreferencesRepository(private val context: Context) {
         context.dataStore.edit { it[Keys.THEME_MODE] = mode.name }
     }
 
+    suspend fun setAccentSkin(skin: AccentSkin) {
+        context.dataStore.edit { it[Keys.ACCENT_SKIN] = skin.name }
+    }
+
     suspend fun setAppLanguage(language: AppLanguage) {
         context.dataStore.edit { it[Keys.APP_LANGUAGE] = language.name }
     }
@@ -209,6 +220,7 @@ class PreferencesRepository(private val context: Context) {
             prefs[Keys.IPV6_ENABLED] = imported.ipv6Enabled
             prefs[Keys.AUTO_START_ON_BOOT] = imported.autoStartOnBoot
             prefs[Keys.THEME_MODE] = imported.themeMode.name
+            prefs[Keys.ACCENT_SKIN] = imported.accentSkin.name
             prefs[Keys.APP_LANGUAGE] = imported.appLanguage.name
         }
     }

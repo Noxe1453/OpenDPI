@@ -8,11 +8,11 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CellTower
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
@@ -49,7 +50,6 @@ import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FileUpload
-import androidx.compose.material.icons.rounded.NetworkCheck
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
@@ -108,6 +108,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.opendpi.app.model.AccentSkin
 import com.opendpi.app.model.AppLanguage
 import com.opendpi.app.model.AppSettings
 import com.opendpi.app.model.BeforeAfterTargetResult
@@ -122,9 +123,12 @@ import com.opendpi.app.model.ProfileTestResult
 import com.opendpi.app.model.SplitTunnelMode
 import com.opendpi.app.model.ThemeMode
 import com.opendpi.app.ui.components.AmoledSection
-import com.opendpi.app.ui.components.AppleSprings
+import com.opendpi.app.ui.components.ConnectingOrbSweep
+import com.opendpi.app.ui.components.MotionTokens
 import com.opendpi.app.ui.components.applePressFeedback
 import com.opendpi.app.ui.theme.LocalOpenDpiPalette
+import com.opendpi.app.ui.theme.LocalReducedMotion
+import com.opendpi.app.ui.theme.skinPreviewColor
 import com.opendpi.app.vpn.VpnRuntimeState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -156,9 +160,10 @@ fun OpenDpiApp(
     val statusBanner by viewModel.statusBanner.collectAsState()
 
     val palette = LocalOpenDpiPalette.current
+    val reducedMotion = LocalReducedMotion.current
 
     if (!settingsLoaded) {
-        Box(modifier = Modifier.fillMaxSize().background(palette.background))
+        Box(modifier = Modifier.fillMaxSize().background(palette.bgCanvas))
         return
     }
 
@@ -169,6 +174,7 @@ fun OpenDpiApp(
             testResults = testResults,
             isTestingProfiles = isTesting,
             onLanguageChange = viewModel::setAppLanguage,
+            onSkinChange = viewModel::setAccentSkin,
             onRunAutoTest = viewModel::runProfileAutoTest,
             onSelectProfile = viewModel::selectProfile,
             onFinish = { startImmediately ->
@@ -207,18 +213,24 @@ fun OpenDpiApp(
         )
     }
 
-    // Pure AMOLED canvas with content scrolling smoothly underneath the floating glass tab bar (Apple §12)
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(palette.background)
+            .background(palette.bgCanvas)
             .statusBarsPadding()
     ) {
         AnimatedContent(
             targetState = selectedTab,
             transitionSpec = {
-                fadeIn(animationSpec = AppleSprings.crisp()) togetherWith
-                    fadeOut(animationSpec = AppleSprings.crisp())
+                val enter = if (reducedMotion) {
+                    fadeIn(MotionTokens.stateTween())
+                } else {
+                    fadeIn(MotionTokens.transitionTween()) + scaleIn(
+                        initialScale = 0.985f,
+                        animationSpec = MotionTokens.transitionTween()
+                    )
+                }
+                enter togetherWith fadeOut(MotionTokens.stateTween())
             },
             modifier = Modifier.fillMaxSize(),
             label = "tabTransition"
@@ -265,6 +277,7 @@ fun OpenDpiApp(
                     onRefreshBattery = viewModel::refreshBatteryExemption,
                     onLoadApps = viewModel::loadInstalledAppsIfNeeded,
                     onThemeChange = viewModel::setThemeMode,
+                    onSkinChange = viewModel::setAccentSkin,
                     onLanguageChange = viewModel::setAppLanguage,
                     onAdBlockToggle = viewModel::setAdBlockEnabled,
                     onAddCustomBlockedDomain = viewModel::addCustomBlockedDomain,
@@ -301,33 +314,31 @@ fun OpenDpiApp(
             }
         }
 
-        // Scroll-edge fade mask instead of a hard opaque divider (Apple HIG §12)
+        // Scroll-edge fade mask instead of a hard bottom bar divider (Apple §12)
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .height(112.dp)
+                .height(104.dp)
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
                             Color.Transparent,
-                            palette.background.copy(alpha = 0.85f),
-                            palette.background
+                            palette.bgCanvas.copy(alpha = 0.88f),
+                            palette.bgCanvas
                         )
                     )
                 )
         )
 
-        // Snackbar floating cleanly above the glass tab bar
         SnackbarHost(
             hostState = snackbarHostState,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(bottom = 86.dp, start = 16.dp, end = 16.dp)
+                .padding(bottom = 84.dp, start = 16.dp, end = 16.dp)
         )
 
-        // Translucent floating capsule tab bar (Apple §12 + §1 instant press)
         FloatingAppleTabBar(
             tabs = tabs,
             selectedIndex = selectedTab,
@@ -350,10 +361,10 @@ private fun FloatingAppleTabBar(
     val palette = LocalOpenDpiPalette.current
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(30.dp),
-        color = palette.chromeGlass,
-        border = BorderStroke(0.75.dp, palette.hairline),
-        shadowElevation = if (palette.isDark) 0.dp else 8.dp
+        shape = RoundedCornerShape(28.dp),
+        color = palette.chromeSurface,
+        border = if (palette.isDark) BorderStroke(0.75.dp, palette.borderHairline) else null,
+        shadowElevation = if (palette.isDark) 0.dp else 6.dp
     ) {
         Row(
             modifier = Modifier
@@ -365,24 +376,20 @@ private fun FloatingAppleTabBar(
             tabs.forEachIndexed { index, tab ->
                 val isSelected = index == selectedIndex
                 val pillColor by animateColorAsState(
-                    targetValue = if (isSelected) {
-                        palette.emeraldPrimary.copy(alpha = if (palette.isDark) 0.16f else 0.14f)
-                    } else {
-                        Color.Transparent
-                    },
-                    animationSpec = AppleSprings.crisp(),
+                    targetValue = if (isSelected) palette.accentContainer else Color.Transparent,
+                    animationSpec = MotionTokens.stateTween(),
                     label = "tabPillColor"
                 )
                 val contentColor by animateColorAsState(
-                    targetValue = if (isSelected) palette.emeraldGlow else palette.textSecondary,
-                    animationSpec = AppleSprings.crisp(),
+                    targetValue = if (isSelected) palette.accentText else palette.textSecondary,
+                    animationSpec = MotionTokens.stateTween(),
                     label = "tabContentColor"
                 )
 
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .clip(RoundedCornerShape(24.dp))
+                        .clip(RoundedCornerShape(22.dp))
                         .background(pillColor)
                         .applePressFeedback(
                             pressedScale = 0.94f,
@@ -397,7 +404,7 @@ private fun FloatingAppleTabBar(
                         imageVector = tab.icon,
                         contentDescription = tab.label,
                         tint = contentColor,
-                        modifier = Modifier.size(21.dp)
+                        modifier = Modifier.size(20.dp)
                     )
                     Text(
                         text = tab.label,
@@ -459,34 +466,34 @@ private fun ConnectScreen(
 
     val ringColor by animateColorAsState(
         targetValue = when (vpnState.status) {
-            ConnectionStatus.CONNECTED -> palette.emeraldPrimary
-            ConnectionStatus.CONNECTING, ConnectionStatus.STOPPING -> palette.amberWarning
-            ConnectionStatus.ERROR -> palette.roseError
-            ConnectionStatus.DISCONNECTED -> palette.borderSubtle
+            ConnectionStatus.CONNECTED -> palette.accentSolid
+            ConnectionStatus.CONNECTING, ConnectionStatus.STOPPING -> palette.statusWarning
+            ConnectionStatus.ERROR -> palette.statusError
+            ConnectionStatus.DISCONNECTED -> palette.borderStrong
         },
-        animationSpec = AppleSprings.smooth(),
-        label = "ringColor"
+        animationSpec = MotionTokens.stateTween(),
+        label = "orbRingColor"
+    )
+
+    val orbSurfaceColor by animateColorAsState(
+        targetValue = if (isConnected) palette.accentContainer else palette.bgSurface,
+        animationSpec = MotionTokens.stateTween(),
+        label = "orbSurfaceColor"
     )
 
     val auraAlpha by animateFloatAsState(
-        targetValue = if (isConnected) 0.34f else if (isBusy) 0.24f else 0.0f,
-        animationSpec = AppleSprings.smooth(),
-        label = "auraAlpha"
-    )
-
-    val orbInnerColor by animateColorAsState(
-        targetValue = if (isConnected) palette.emeraldContainer else palette.surfaceCard,
-        animationSpec = AppleSprings.smooth(),
-        label = "orbInnerColor"
+        targetValue = if (isConnected) 0.28f else 0f,
+        animationSpec = MotionTokens.transitionTween(),
+        label = "orbAuraAlpha"
     )
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 116.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 112.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
-        // Clean Apple-style header
+        // Header
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -517,33 +524,43 @@ private fun ConnectScreen(
             }
         }
 
-        // Tactile AMOLED Hero Power Orb (Instant pointer-down spring + synchronous haptic)
+        // Single Authored Hero Piece: Precision AMOLED Power Orb
         item {
             Spacer(modifier = Modifier.height(6.dp))
             Box(
                 contentAlignment = Alignment.Center,
-                modifier = Modifier.size(236.dp)
+                modifier = Modifier.size(220.dp)
             ) {
-                // Restrained OLED emerald radial halo (only materializes when active/connecting)
-                Box(
-                    modifier = Modifier
-                        .size(236.dp)
-                        .graphicsLayer { alpha = auraAlpha }
-                        .clip(CircleShape)
-                        .background(
-                            Brush.radialGradient(
-                                colors = listOf(
-                                    ringColor,
-                                    ringColor.copy(alpha = 0.18f),
-                                    Color.Transparent
+                // Static GPU-only aura when connected (zero continuous frame cost when idle!)
+                if (auraAlpha > 0.01f) {
+                    Box(
+                        modifier = Modifier
+                            .size(220.dp)
+                            .graphicsLayer { alpha = auraAlpha }
+                            .clip(CircleShape)
+                            .background(
+                                Brush.radialGradient(
+                                    colors = listOf(
+                                        palette.accentSolid,
+                                        palette.accentSolid.copy(alpha = 0.14f),
+                                        Color.Transparent
+                                    )
                                 )
                             )
-                        )
-                )
+                    )
+                }
+
+                // GPU-cached orbital sweep ONLY while connecting/stopping
+                if (isBusy) {
+                    ConnectingOrbSweep(
+                        size = 186.dp,
+                        accentColor = ringColor
+                    )
+                }
 
                 Surface(
                     modifier = Modifier
-                        .size(172.dp)
+                        .size(168.dp)
                         .applePressFeedback(
                             pressedScale = 0.93f,
                             enabled = !isTesting,
@@ -553,29 +570,25 @@ private fun ConnectScreen(
                             }
                         ),
                     shape = CircleShape,
-                    color = orbInnerColor,
-                    border = BorderStroke(if (isConnected) 2.5.dp else 1.25.dp, ringColor),
+                    color = orbSurfaceColor,
+                    border = BorderStroke(if (isConnected) 2.25.dp else 1.dp, ringColor),
                     shadowElevation = 0.dp
                 ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
-                        if (isBusy) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(44.dp),
-                                color = ringColor,
-                                strokeWidth = 3.dp
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Rounded.PowerSettingsNew,
-                                contentDescription = if (isConnected) strings.btnStop else strings.btnStart,
-                                tint = if (isConnected) palette.emeraldGlow else palette.textPrimary,
-                                modifier = Modifier.size(54.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(10.dp))
+                        Icon(
+                            imageVector = Icons.Rounded.PowerSettingsNew,
+                            contentDescription = if (isConnected) strings.btnStop else strings.btnStart,
+                            tint = when {
+                                isConnected -> palette.accentText
+                                isBusy -> palette.statusWarning
+                                else -> palette.textPrimary
+                            },
+                            modifier = Modifier.size(52.dp)
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
                         Text(
                             text = when (vpnState.status) {
                                 ConnectionStatus.CONNECTED -> strings.btnStop
@@ -583,10 +596,10 @@ private fun ConnectScreen(
                                 ConnectionStatus.STOPPING -> strings.btnStopping
                                 else -> strings.btnStart
                             },
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 1.4.sp,
-                            color = if (isConnected) palette.emeraldGlow else palette.textSecondary
+                            color = if (isConnected) palette.accentText else palette.textSecondary
                         )
                     }
                 }
@@ -602,10 +615,8 @@ private fun ConnectScreen(
                 if (isConnected) {
                     Text(
                         text = formatDuration(elapsedSeconds),
-                        style = MaterialTheme.typography.titleLarge.copy(
-                            fontFeatureSettings = "tnum"
-                        ),
-                        color = palette.emeraldGlow
+                        style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
+                        color = palette.accentText
                     )
                 }
                 Text(
@@ -627,19 +638,19 @@ private fun ConnectScreen(
                 if (isConnected && settings.adBlockEnabled && settings.dohEnabled) {
                     Spacer(modifier = Modifier.height(6.dp))
                     Surface(
-                        color = palette.surfaceCard,
+                        color = palette.accentContainer,
                         shape = RoundedCornerShape(50),
-                        border = BorderStroke(0.75.dp, palette.emeraldPrimary.copy(alpha = 0.45f))
+                        border = BorderStroke(0.75.dp, palette.accentSolid.copy(alpha = 0.4f))
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Rounded.Block, contentDescription = null, tint = palette.emeraldGlow, modifier = Modifier.size(14.dp))
+                            Icon(Icons.Rounded.Block, contentDescription = null, tint = palette.accentText, modifier = Modifier.size(14.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = "${vpnState.blockedAdsCount} ${strings.adsBlockedSuffix}",
-                                color = palette.emeraldGlow,
+                                color = palette.accentText,
                                 style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -651,17 +662,17 @@ private fun ConnectScreen(
 
         if (vpnState.errorMessage != null) {
             item {
-                Card(
+                Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = palette.roseError.copy(alpha = 0.14f)),
-                    border = BorderStroke(0.75.dp, palette.roseError.copy(alpha = 0.55f)),
-                    shape = RoundedCornerShape(18.dp)
+                    color = palette.statusError.copy(alpha = 0.14f),
+                    border = BorderStroke(0.75.dp, palette.statusError.copy(alpha = 0.5f)),
+                    shape = RoundedCornerShape(16.dp)
                 ) {
                     Row(
                         modifier = Modifier.padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Rounded.Warning, contentDescription = null, tint = palette.roseError)
+                        Icon(Icons.Rounded.Warning, contentDescription = null, tint = palette.statusError)
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
                             text = vpnState.errorMessage,
@@ -673,16 +684,17 @@ private fun ConnectScreen(
             }
         }
 
-        // Live Traffic Telemetry (tabular numerals so speeds never jump horizontally)
+        // Live Traffic Telemetry (tabular numerals)
         item {
             AmoledSection {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     TrafficColumn(
                         icon = Icons.Rounded.ArrowDownward,
-                        tint = palette.emeraldGlow,
+                        tint = palette.accentText,
                         label = strings.download,
                         speedText = "${formatBytes(vpnState.stats.rxBytesPerSec)}/s",
                         totalText = "${strings.total} ${formatBytes(vpnState.stats.rxBytes)}"
@@ -690,12 +702,12 @@ private fun ConnectScreen(
                     Box(
                         modifier = Modifier
                             .width(0.75.dp)
-                            .height(52.dp)
-                            .background(palette.hairline)
+                            .height(48.dp)
+                            .background(palette.borderHairline)
                     )
                     TrafficColumn(
                         icon = Icons.Rounded.ArrowUpward,
-                        tint = palette.skyAccent,
+                        tint = palette.statusInfo,
                         label = strings.upload,
                         speedText = "${formatBytes(vpnState.stats.txBytesPerSec)}/s",
                         totalText = "${strings.total} ${formatBytes(vpnState.stats.txBytes)}"
@@ -704,11 +716,11 @@ private fun ConnectScreen(
             }
         }
 
-        // Active Profile & DNS (grouped Apple inset row)
+        // Active Profile & DNS
         item {
             AmoledSection(
                 modifier = Modifier.applePressFeedback(
-                    pressedScale = 0.98f,
+                    pressedScale = 0.985f,
                     hapticOnPress = true,
                     onClick = onOpenProfiles
                 )
@@ -719,12 +731,12 @@ private fun ConnectScreen(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(36.dp)
+                            .size(34.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(palette.emeraldPrimary.copy(alpha = 0.14f)),
+                            .background(palette.accentContainer),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Rounded.Bolt, contentDescription = null, tint = palette.emeraldGlow, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Rounded.Bolt, contentDescription = null, tint = palette.accentText, modifier = Modifier.size(19.dp))
                     }
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
@@ -737,29 +749,29 @@ private fun ConnectScreen(
                     }
                     Icon(Icons.Rounded.ChevronRight, contentDescription = strings.change, tint = palette.textTertiary)
                 }
-                HorizontalDivider(color = palette.hairline, modifier = Modifier.padding(vertical = 12.dp))
+                HorizontalDivider(color = palette.borderHairline, modifier = Modifier.padding(vertical = 12.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(36.dp)
+                            .size(34.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(palette.skyAccent.copy(alpha = 0.14f)),
+                            .background(palette.bgControl),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Rounded.Dns, contentDescription = null, tint = palette.skyAccent, modifier = Modifier.size(19.dp))
+                        Icon(Icons.Rounded.Dns, contentDescription = null, tint = palette.statusInfo, modifier = Modifier.size(18.dp))
                     }
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
                         Text(strings.dnsProtection, style = MaterialTheme.typography.labelMedium, color = palette.textSecondary)
                         Text(
                             text = if (settings.dohEnabled) {
-                                if (activeDns.isCustom) "DoH • ${settings.customDohUrl.ifBlank { "1.1.1.1" }}"
+                                if (activeDns.isCustom) "DoH • ${settings.customDohUrl.ifBlank { "8.8.8.8" }}"
                                 else "${activeDns.name} • DoH"
                             } else {
-                                activeDns.fallbackPlainIp
+                                "${activeDns.fallbackPlainIp} (Standart UDP)"
                             },
                             style = MaterialTheme.typography.bodyMedium,
                             color = palette.textPrimary,
@@ -771,15 +783,15 @@ private fun ConnectScreen(
             }
         }
 
-        // Diagnostics Card: Live Access Test + Before/After Comparison
+        // Diagnostics Section (flat inset rows — zero nested cards)
         item {
             AmoledSection(title = strings.diagnosticsTitle) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(palette.surfaceCardVariant)
-                        .padding(4.dp),
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(palette.bgControl)
+                        .padding(3.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     AppleSegmentButton(
@@ -809,18 +821,22 @@ private fun ConnectScreen(
                             onValueChange = { customSite = it },
                             placeholder = { Text(strings.customSitePlaceholder, fontSize = 13.sp) },
                             singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.weight(1f)
                         )
                         Button(
                             onClick = { onRunLiveAccessTest(customSite) },
                             enabled = !isRunningDiagnostics,
-                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = palette.accentSolid,
+                                contentColor = palette.accentOnSolid
+                            ),
+                            shape = RoundedCornerShape(12.dp),
                             contentPadding = PaddingValues(horizontal = 18.dp, vertical = 15.dp),
-                            modifier = Modifier.applePressFeedback(pressedScale = 0.95f)
+                            modifier = Modifier.applePressFeedback(pressedScale = 0.96f)
                         ) {
                             if (isRunningDiagnostics) {
-                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = palette.accentOnSolid)
                             } else {
                                 Text(strings.testNow, fontWeight = FontWeight.Bold)
                             }
@@ -829,55 +845,54 @@ private fun ConnectScreen(
 
                     if (diagnosticResults.isNotEmpty()) {
                         Spacer(modifier = Modifier.height(12.dp))
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            diagnosticResults.forEach { res ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(palette.surfaceCardVariant)
-                                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        when {
-                                            res.isTesting -> CircularProgressIndicator(
-                                                modifier = Modifier.size(16.dp),
-                                                strokeWidth = 2.dp,
-                                                color = palette.skyAccent
-                                            )
-                                            res.reachable -> Icon(
-                                                Icons.Rounded.CheckCircle,
-                                                contentDescription = null,
-                                                tint = palette.emeraldGlow,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                            else -> Icon(
-                                                Icons.Rounded.ErrorOutline,
-                                                contentDescription = null,
-                                                tint = palette.roseError,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(res.name, color = palette.textPrimary, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                        diagnosticResults.forEachIndexed { idx, res ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    when {
+                                        res.isTesting -> CircularProgressIndicator(
+                                            modifier = Modifier.size(16.dp),
+                                            strokeWidth = 2.dp,
+                                            color = palette.accentSolid
+                                        )
+                                        res.reachable -> Icon(
+                                            Icons.Rounded.CheckCircle,
+                                            contentDescription = null,
+                                            tint = palette.statusSuccess,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        else -> Icon(
+                                            Icons.Rounded.ErrorOutline,
+                                            contentDescription = null,
+                                            tint = palette.statusError,
+                                            modifier = Modifier.size(18.dp)
+                                        )
                                     }
-                                    Text(
-                                        text = when {
-                                            res.isTesting -> strings.measuringText
-                                            res.reachable -> "${res.latencyMs} ms"
-                                            else -> strings.blockedText
-                                        },
-                                        color = when {
-                                            res.isTesting -> palette.textSecondary
-                                            res.reachable -> palette.emeraldGlow
-                                            else -> palette.roseError
-                                        },
-                                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                                        fontWeight = FontWeight.Bold
-                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Text(res.name, color = palette.textPrimary, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                                 }
+                                Text(
+                                    text = when {
+                                        res.isTesting -> strings.measuringText
+                                        res.reachable -> "${res.latencyMs} ms"
+                                        else -> strings.blockedText
+                                    },
+                                    color = when {
+                                        res.isTesting -> palette.textSecondary
+                                        res.reachable -> palette.statusSuccess
+                                        else -> palette.statusError
+                                    },
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            if (idx < diagnosticResults.lastIndex) {
+                                HorizontalDivider(color = palette.borderHairline)
                             }
                         }
                     }
@@ -885,14 +900,18 @@ private fun ConnectScreen(
                     Button(
                         onClick = onRunBeforeAfter,
                         enabled = !isRunningComparison,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = palette.accentSolid,
+                            contentColor = palette.accentOnSolid
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp)
                             .applePressFeedback(pressedScale = 0.97f),
-                        shape = RoundedCornerShape(14.dp)
+                        shape = RoundedCornerShape(12.dp)
                     ) {
                         if (isRunningComparison) {
-                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = palette.accentOnSolid)
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(strings.measuringText, fontWeight = FontWeight.Bold)
                         } else {
@@ -905,46 +924,46 @@ private fun ConnectScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                                .padding(bottom = 6.dp),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text("Hedef", color = palette.textTertiary, style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1.2f))
                             Text(strings.directHeader.uppercase(), color = palette.textTertiary, style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
-                            Text(strings.openDpiHeader.uppercase(), color = palette.emeraldGlow, style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
+                            Text(strings.openDpiHeader.uppercase(), color = palette.accentText, style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
                         }
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            beforeAfterResults.forEach { res ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(palette.surfaceCardVariant)
-                                        .padding(horizontal = 10.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(res.name, color = palette.textPrimary, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1.2f))
-                                    Text(
-                                        text = when {
-                                            res.isTesting -> "..."
-                                            res.directReachable -> "${res.directLatencyMs} ms"
-                                            else -> strings.blockedText
-                                        },
-                                        color = if (res.directReachable) palette.textSecondary else palette.roseError,
-                                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Text(
-                                        text = when {
-                                            res.isTesting -> "..."
-                                            res.bypassReachable -> "${res.bypassLatencyMs} ms"
-                                            else -> strings.blockedText
-                                        },
-                                        color = if (res.bypassReachable) palette.emeraldGlow else palette.roseError,
-                                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
+                        HorizontalDivider(color = palette.borderHairline)
+                        beforeAfterResults.forEachIndexed { idx, res ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(res.name, color = palette.textPrimary, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1.2f))
+                                Text(
+                                    text = when {
+                                        res.isTesting -> "..."
+                                        res.directReachable -> "${res.directLatencyMs} ms"
+                                        else -> strings.blockedText
+                                    },
+                                    color = if (res.directReachable) palette.textSecondary else palette.statusError,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = when {
+                                        res.isTesting -> "..."
+                                        res.bypassReachable -> "${res.bypassLatencyMs} ms"
+                                        else -> strings.blockedText
+                                    },
+                                    color = if (res.bypassReachable) palette.statusSuccess else palette.statusError,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            if (idx < beforeAfterResults.lastIndex) {
+                                HorizontalDivider(color = palette.borderHairline)
                             }
                         }
                     }
@@ -952,35 +971,24 @@ private fun ConnectScreen(
             }
         }
 
-        // Quick Auto-Test Action Pill
+        // Secondary neutral action (better-colors: keep peers neutral while one CTA holds primary fill)
         item {
-            Surface(
+            OutlinedButton(
+                onClick = onStartAutoTest,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .applePressFeedback(
-                        pressedScale = 0.97f,
-                        hapticOnPress = true,
-                        onClick = onStartAutoTest
-                    ),
-                shape = RoundedCornerShape(18.dp),
-                color = palette.skyAccent.copy(alpha = 0.12f),
-                border = BorderStroke(0.75.dp, palette.skyAccent.copy(alpha = 0.35f))
+                    .height(50.dp)
+                    .applePressFeedback(pressedScale = 0.97f, hapticOnPress = true),
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(0.75.dp, palette.borderStrong)
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 18.dp, vertical = 15.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    Icon(Icons.Rounded.Speed, contentDescription = null, tint = palette.skyAccent, modifier = Modifier.size(20.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = strings.findBestProfileBtn,
-                        color = palette.skyAccent,
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                }
+                Icon(Icons.Rounded.Speed, contentDescription = null, tint = palette.accentText, modifier = Modifier.size(19.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = strings.findBestProfileBtn,
+                    color = palette.textPrimary,
+                    style = MaterialTheme.typography.titleMedium
+                )
             }
         }
     }
@@ -995,23 +1003,25 @@ private fun AppleSegmentButton(
 ) {
     val palette = LocalOpenDpiPalette.current
     val bg by animateColorAsState(
-        targetValue = if (selected) palette.surfaceCard else Color.Transparent,
-        animationSpec = AppleSprings.crisp(),
+        targetValue = if (selected) palette.bgSurface else Color.Transparent,
+        animationSpec = MotionTokens.stateTween(),
         label = "segBg"
     )
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(11.dp))
+            .clip(RoundedCornerShape(10.dp))
             .background(bg)
             .applePressFeedback(pressedScale = 0.96f, hapticOnPress = true, onClick = onClick)
-            .padding(vertical = 9.dp),
+            .padding(vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
             color = if (selected) palette.textPrimary else palette.textSecondary,
             style = MaterialTheme.typography.labelMedium,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -1021,15 +1031,15 @@ private fun NetworkBadge(kind: NetworkKind) {
     val palette = LocalOpenDpiPalette.current
     val icon = if (kind == NetworkKind.WIFI) Icons.Rounded.Wifi else Icons.Rounded.CellTower
     Surface(
-        color = palette.surfaceCard,
+        color = palette.bgSurface,
         shape = RoundedCornerShape(50),
-        border = BorderStroke(0.75.dp, palette.hairline)
+        border = BorderStroke(0.75.dp, palette.borderHairline)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(icon, contentDescription = null, tint = palette.skyAccent, modifier = Modifier.size(14.dp))
+            Icon(icon, contentDescription = null, tint = palette.statusInfo, modifier = Modifier.size(14.dp))
             Spacer(modifier = Modifier.width(4.dp))
             Text(kind.label, color = palette.textPrimary, style = MaterialTheme.typography.labelSmall)
         }
@@ -1040,11 +1050,11 @@ private fun NetworkBadge(kind: NetworkKind) {
 private fun StatusChip(status: ConnectionStatus, strings: AppStrings) {
     val palette = LocalOpenDpiPalette.current
     val (bg, fg, label) = when (status) {
-        ConnectionStatus.CONNECTED -> Triple(palette.emeraldPrimary.copy(alpha = 0.16f), palette.emeraldGlow, strings.statusActive)
-        ConnectionStatus.CONNECTING -> Triple(palette.amberWarning.copy(alpha = 0.16f), palette.amberWarning, strings.statusConnecting)
-        ConnectionStatus.STOPPING -> Triple(palette.amberWarning.copy(alpha = 0.16f), palette.amberWarning, strings.statusStopping)
-        ConnectionStatus.ERROR -> Triple(palette.roseError.copy(alpha = 0.16f), palette.roseError, strings.statusError)
-        ConnectionStatus.DISCONNECTED -> Triple(palette.surfaceCard, palette.textSecondary, strings.statusOff)
+        ConnectionStatus.CONNECTED -> Triple(palette.accentContainer, palette.accentText, strings.statusActive)
+        ConnectionStatus.CONNECTING -> Triple(palette.statusWarning.copy(alpha = 0.16f), palette.statusWarning, strings.statusConnecting)
+        ConnectionStatus.STOPPING -> Triple(palette.statusWarning.copy(alpha = 0.16f), palette.statusWarning, strings.statusStopping)
+        ConnectionStatus.ERROR -> Triple(palette.statusError.copy(alpha = 0.16f), palette.statusError, strings.statusError)
+        ConnectionStatus.DISCONNECTED -> Triple(palette.bgSurface, palette.textSecondary, strings.statusOff)
     }
     Surface(
         color = bg,
@@ -1076,7 +1086,7 @@ private fun TrafficColumn(
             Spacer(modifier = Modifier.width(4.dp))
             Text(label, style = MaterialTheme.typography.labelMedium, color = palette.textSecondary)
         }
-        Spacer(modifier = Modifier.height(5.dp))
+        Spacer(modifier = Modifier.height(4.dp))
         Text(
             text = speedText,
             style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
@@ -1114,8 +1124,8 @@ private fun ProfilesScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 116.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 112.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1124,7 +1134,7 @@ private fun ProfilesScreen(
             }
         }
 
-        // Auto-tester card
+        // Auto-tester (the ONE filled primary CTA on Profiles screen)
         item {
             AmoledSection(title = strings.autoTestTitle) {
                 Text(strings.autoTestDesc, style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary)
@@ -1136,11 +1146,14 @@ private fun ProfilesScreen(
                         .fillMaxWidth()
                         .height(48.dp)
                         .applePressFeedback(pressedScale = 0.97f),
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.skyAccent, contentColor = Color.White),
-                    shape = RoundedCornerShape(14.dp)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = palette.accentSolid,
+                        contentColor = palette.accentOnSolid
+                    ),
+                    shape = RoundedCornerShape(12.dp)
                 ) {
                     if (isTesting) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), color = palette.accentOnSolid, strokeWidth = 2.dp)
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(strings.testingProfiles, fontWeight = FontWeight.Bold)
                     } else {
@@ -1151,52 +1164,51 @@ private fun ProfilesScreen(
                 }
 
                 if (testResults.isNotEmpty()) {
-                    HorizontalDivider(color = palette.hairline, modifier = Modifier.padding(vertical = 12.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        testResults.forEach { res ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(palette.surfaceCardVariant)
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(res.profileName, color = palette.textPrimary, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                                    val subtitle = when {
-                                        res.isTesting -> strings.measuringText
-                                        res.passedCount > 0 -> "${res.passedCount}/${res.totalCount} • ${res.averageLatencyMs} ms"
-                                        else -> "0/${res.totalCount}"
-                                    }
+                    HorizontalDivider(color = palette.borderHairline, modifier = Modifier.padding(vertical = 12.dp))
+                    testResults.forEachIndexed { idx, res ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(res.profileName, color = palette.textPrimary, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                val subtitle = when {
+                                    res.isTesting -> strings.measuringText
+                                    res.passedCount > 0 -> "${res.passedCount}/${res.totalCount} • ${res.averageLatencyMs} ms"
+                                    else -> "0/${res.totalCount}"
+                                }
+                                Text(
+                                    text = subtitle,
+                                    color = if (res.passedCount == res.totalCount) palette.statusSuccess else palette.textSecondary,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum")
+                                )
+                            }
+                            if (res.isTesting) {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = palette.accentSolid)
+                            } else if (res.passedCount > 0) {
+                                OutlinedButton(
+                                    onClick = {
+                                        if (settings.separateMobileProfile && editingMobileTarget) {
+                                            onSelectMobileProfile(res.profileId)
+                                        } else {
+                                            onSelectProfile(res.profileId)
+                                        }
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
                                     Text(
-                                        text = subtitle,
-                                        color = if (res.passedCount == res.totalCount) palette.emeraldGlow else palette.textSecondary,
-                                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum")
+                                        if (activeSelectionId == res.profileId) strings.selected else strings.apply,
+                                        fontSize = 12.sp
                                     )
                                 }
-                                if (res.isTesting) {
-                                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = palette.skyAccent)
-                                } else if (res.passedCount > 0) {
-                                    OutlinedButton(
-                                        onClick = {
-                                            if (settings.separateMobileProfile && editingMobileTarget) {
-                                                onSelectMobileProfile(res.profileId)
-                                            } else {
-                                                onSelectProfile(res.profileId)
-                                            }
-                                        },
-                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                                        shape = RoundedCornerShape(10.dp)
-                                    ) {
-                                        Text(
-                                            if (activeSelectionId == res.profileId) strings.selected else strings.apply,
-                                            fontSize = 12.sp
-                                        )
-                                    }
-                                }
                             }
+                        }
+                        if (idx < testResults.lastIndex) {
+                            HorizontalDivider(color = palette.borderHairline)
                         }
                     }
                 }
@@ -1220,9 +1232,9 @@ private fun ProfilesScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(palette.surfaceCardVariant)
-                            .padding(4.dp),
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(palette.bgControl)
+                            .padding(3.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         AppleSegmentButton(
@@ -1242,7 +1254,7 @@ private fun ProfilesScreen(
             }
         }
 
-        // Grouped Apple-style preset list
+        // Grouped ISP & DPI presets
         item {
             AmoledSection(title = "ISP & DPI") {
                 DpiProfiles.presets.forEachIndexed { index, profile ->
@@ -1258,14 +1270,14 @@ private fun ProfilesScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(if (selected) palette.emeraldPrimary.copy(alpha = 0.10f) else Color.Transparent)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (selected) palette.accentContainer.copy(alpha = 0.65f) else Color.Transparent)
                             .applePressFeedback(
                                 pressedScale = 0.985f,
                                 hapticOnPress = true,
                                 onClick = onPick
                             )
-                            .padding(horizontal = 8.dp, vertical = 10.dp)
+                            .padding(horizontal = 6.dp, vertical = 10.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             RadioButton(selected = selected, onClick = onPick)
@@ -1275,7 +1287,7 @@ private fun ProfilesScreen(
                                 Text(profile.subtitle, style = MaterialTheme.typography.labelMedium, color = palette.textSecondary)
                             }
                             if (selected) {
-                                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = palette.emeraldGlow, modifier = Modifier.size(20.dp))
+                                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = palette.accentText, modifier = Modifier.size(20.dp))
                             }
                         }
 
@@ -1285,24 +1297,24 @@ private fun ProfilesScreen(
                                 value = customDraft,
                                 onValueChange = { customDraft = it },
                                 label = { Text("ciadpi") },
-                                shape = RoundedCornerShape(14.dp),
+                                shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.fillMaxWidth(),
                                 textStyle = MaterialTheme.typography.bodySmall.copy(color = palette.textPrimary),
                                 singleLine = false,
                                 maxLines = 4
                             )
                             Spacer(modifier = Modifier.height(8.dp))
-                            Button(
+                            OutlinedButton(
                                 onClick = { onUpdateCustomArgs(customDraft.trim()) },
                                 modifier = Modifier.align(Alignment.End),
-                                shape = RoundedCornerShape(12.dp)
+                                shape = RoundedCornerShape(10.dp)
                             ) {
                                 Text(strings.saveParams)
                             }
                         }
                     }
                     if (index < DpiProfiles.presets.lastIndex) {
-                        HorizontalDivider(color = palette.hairline, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
+                        HorizontalDivider(color = palette.borderHairline, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
                     }
                 }
             }
@@ -1324,6 +1336,7 @@ private fun SettingsScreen(
     onRefreshBattery: () -> Unit,
     onLoadApps: () -> Unit,
     onThemeChange: (ThemeMode) -> Unit,
+    onSkinChange: (AccentSkin) -> Unit,
     onLanguageChange: (AppLanguage) -> Unit,
     onAdBlockToggle: (Boolean) -> Unit,
     onAddCustomBlockedDomain: (String) -> Unit,
@@ -1348,6 +1361,7 @@ private fun SettingsScreen(
     val palette = LocalOpenDpiPalette.current
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
+    val isTr = settings.appLanguage == AppLanguage.TR
 
     var searchQuery by remember { mutableStateOf("") }
     var showSystemApps by remember { mutableStateOf(false) }
@@ -1384,14 +1398,14 @@ private fun SettingsScreen(
     if (showImportDialog) {
         AlertDialog(
             onDismissRequest = { showImportDialog = false },
-            containerColor = palette.surfaceCard,
+            containerColor = palette.bgSurface,
             title = { Text(strings.importBtn, color = palette.textPrimary) },
             text = {
                 OutlinedTextField(
                     value = importText,
                     onValueChange = { importText = it },
                     label = { Text("OpenDPI JSON") },
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth(),
                     maxLines = 8,
                     textStyle = MaterialTheme.typography.bodySmall.copy(color = palette.textPrimary)
@@ -1408,7 +1422,7 @@ private fun SettingsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showImportDialog = false }) {
-                    Text("İptal / Cancel")
+                    Text(if (isTr) "İptal" else "Cancel")
                 }
             }
         )
@@ -1416,24 +1430,75 @@ private fun SettingsScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 116.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 112.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         item {
             Text(strings.settingsTitle, style = MaterialTheme.typography.headlineLarge, color = palette.textPrimary)
         }
 
-        // Appearance & Language (Apple Segmented Control style)
+        // Appearance, 5 AMOLED Accent Skins & Language
         item {
             AmoledSection(title = strings.appearanceLangTitle) {
+                Text(if (isTr) "AMOLED Renk Paleti (Skin)" else "AMOLED Accent Skin", style = MaterialTheme.typography.labelMedium, color = palette.textSecondary)
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    AccentSkin.entries.forEach { skin ->
+                        val swatch = skinPreviewColor(skin, palette.isDark)
+                        val selected = settings.accentSkin == skin
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = Modifier.applePressFeedback(
+                                pressedScale = 0.92f,
+                                hapticOnPress = true,
+                                onClick = { onSkinChange(skin) }
+                            )
+                        ) {
+                            Surface(
+                                modifier = Modifier.size(40.dp),
+                                shape = CircleShape,
+                                color = swatch,
+                                border = BorderStroke(
+                                    width = if (selected) 2.5.dp else 0.75.dp,
+                                    color = if (selected) palette.textPrimary else palette.borderHairline
+                                )
+                            ) {
+                                if (selected) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            Icons.Rounded.Check,
+                                            contentDescription = null,
+                                            tint = palette.accentOnSolid,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            Text(
+                                text = if (isTr) skin.labelTr else skin.labelEn,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (selected) palette.textPrimary else palette.textSecondary,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+                            )
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = palette.borderHairline, modifier = Modifier.padding(vertical = 14.dp))
+
                 Text(strings.themeLabel, style = MaterialTheme.typography.labelMedium, color = palette.textSecondary)
                 Spacer(modifier = Modifier.height(6.dp))
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(palette.surfaceCardVariant)
-                        .padding(4.dp),
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(palette.bgControl)
+                        .padding(3.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     AppleSegmentButton(
@@ -1455,15 +1520,16 @@ private fun SettingsScreen(
                         modifier = Modifier.weight(1f)
                     )
                 }
+
                 Spacer(modifier = Modifier.height(14.dp))
                 Text(strings.languageLabel, style = MaterialTheme.typography.labelMedium, color = palette.textSecondary)
                 Spacer(modifier = Modifier.height(6.dp))
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(palette.surfaceCardVariant)
-                        .padding(4.dp),
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(palette.bgControl)
+                        .padding(3.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     AppleSegmentButton(
@@ -1484,16 +1550,12 @@ private fun SettingsScreen(
 
         // Battery Optimization Card
         item {
+            val statusTint = if (batteryExempt) palette.statusSuccess else palette.statusWarning
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(
-                    containerColor = palette.surfaceCard
-                ),
-                border = BorderStroke(
-                    0.75.dp,
-                    if (batteryExempt) palette.emeraldPrimary.copy(alpha = 0.5f) else palette.amberWarning.copy(alpha = 0.5f)
-                ),
-                shape = RoundedCornerShape(22.dp)
+                colors = CardDefaults.cardColors(containerColor = palette.bgSurface),
+                border = BorderStroke(0.75.dp, statusTint.copy(alpha = 0.45f)),
+                shape = RoundedCornerShape(16.dp)
             ) {
                 Row(
                     modifier = Modifier.padding(16.dp),
@@ -1501,18 +1563,12 @@ private fun SettingsScreen(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(38.dp)
-                            .clip(RoundedCornerShape(11.dp))
-                            .background(
-                                (if (batteryExempt) palette.emeraldPrimary else palette.amberWarning).copy(alpha = 0.14f)
-                            ),
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(statusTint.copy(alpha = 0.14f)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            Icons.Rounded.BatteryChargingFull,
-                            contentDescription = null,
-                            tint = if (batteryExempt) palette.emeraldGlow else palette.amberWarning
-                        )
+                        Icon(Icons.Rounded.BatteryChargingFull, contentDescription = null, tint = statusTint)
                     }
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
@@ -1539,7 +1595,7 @@ private fun SettingsScreen(
                                 }
                             },
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            shape = RoundedCornerShape(12.dp)
+                            shape = RoundedCornerShape(10.dp)
                         ) {
                             Text(strings.removeLimit, fontSize = 12.sp)
                         }
@@ -1561,7 +1617,7 @@ private fun SettingsScreen(
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = "${vpnState.blockedAdsCount} ${strings.adsBlockedSuffix}",
-                        color = palette.emeraldGlow,
+                        color = palette.accentText,
                         style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                         fontWeight = FontWeight.SemiBold
                     )
@@ -1576,17 +1632,17 @@ private fun SettingsScreen(
                             onValueChange = { newBlockedDomain = it },
                             placeholder = { Text(strings.addDomainPlaceholder, fontSize = 12.sp) },
                             singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.weight(1f)
                         )
-                        Button(
+                        OutlinedButton(
                             onClick = {
                                 if (newBlockedDomain.isNotBlank()) {
                                     onAddCustomBlockedDomain(newBlockedDomain)
                                     newBlockedDomain = ""
                                 }
                             },
-                            shape = RoundedCornerShape(14.dp)
+                            shape = RoundedCornerShape(12.dp)
                         ) {
                             Text(strings.addBtn)
                         }
@@ -1623,17 +1679,17 @@ private fun SettingsScreen(
                         onValueChange = { newExcludedDomain = it },
                         placeholder = { Text("banka.com.tr", fontSize = 12.sp) },
                         singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.weight(1f)
                     )
-                    Button(
+                    OutlinedButton(
                         onClick = {
                             if (newExcludedDomain.isNotBlank()) {
                                 onAddExcludedDomain(newExcludedDomain)
                                 newExcludedDomain = ""
                             }
                         },
-                        shape = RoundedCornerShape(14.dp)
+                        shape = RoundedCornerShape(12.dp)
                     ) {
                         Text(strings.addBtn)
                     }
@@ -1664,7 +1720,7 @@ private fun SettingsScreen(
                     onCheckedChange = onDohToggle
                 )
                 if (settings.dohEnabled) {
-                    HorizontalDivider(color = palette.hairline, modifier = Modifier.padding(vertical = 8.dp))
+                    HorizontalDivider(color = palette.borderHairline, modifier = Modifier.padding(vertical = 8.dp))
                     SettingSwitchRow(
                         title = strings.hijackDnsTitle,
                         subtitle = strings.hijackDnsDesc,
@@ -1672,7 +1728,7 @@ private fun SettingsScreen(
                         onCheckedChange = onHijackDnsToggle
                     )
                 }
-                HorizontalDivider(color = palette.hairline, modifier = Modifier.padding(vertical = 10.dp))
+                HorizontalDivider(color = palette.borderHairline, modifier = Modifier.padding(vertical = 10.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1684,14 +1740,14 @@ private fun SettingsScreen(
                         onClick = onRunDnsBenchmark,
                         enabled = !isBenchmarkingDns,
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                        shape = RoundedCornerShape(12.dp)
+                        shape = RoundedCornerShape(10.dp)
                     ) {
                         if (isBenchmarkingDns) {
-                            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = palette.skyAccent)
+                            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = palette.accentSolid)
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(strings.measuringText, fontSize = 12.sp)
                         } else {
-                            Icon(Icons.Rounded.Speed, contentDescription = null, modifier = Modifier.size(14.dp), tint = palette.skyAccent)
+                            Icon(Icons.Rounded.Speed, contentDescription = null, modifier = Modifier.size(14.dp), tint = palette.accentText)
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(strings.findFastestDns, fontSize = 12.sp)
                         }
@@ -1708,7 +1764,7 @@ private fun SettingsScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(10.dp))
                             .applePressFeedback(pressedScale = 0.985f, hapticOnPress = true, onClick = { onSelectDnsProvider(provider.id) })
                             .padding(vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -1721,7 +1777,7 @@ private fun SettingsScreen(
                         if (bench != null) {
                             Text(
                                 text = if (bench.reachable) "${bench.latencyMs} ms" else "Err",
-                                color = if (bench.reachable) palette.emeraldGlow else palette.roseError,
+                                color = if (bench.reachable) palette.statusSuccess else palette.statusError,
                                 style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                                 fontWeight = FontWeight.Bold
                             )
@@ -1739,12 +1795,12 @@ private fun SettingsScreen(
                                 onValueChange = { customDohDraft = it },
                                 placeholder = { Text("https://dns.nextdns.io/...", fontSize = 12.sp) },
                                 singleLine = true,
-                                shape = RoundedCornerShape(14.dp),
+                                shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.weight(1f)
                             )
-                            Button(
+                            OutlinedButton(
                                 onClick = { onCustomDohUrlSave(customDohDraft) },
-                                shape = RoundedCornerShape(14.dp)
+                                shape = RoundedCornerShape(12.dp)
                             ) {
                                 Text("OK")
                             }
@@ -1766,7 +1822,7 @@ private fun SettingsScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(10.dp))
                             .applePressFeedback(pressedScale = 0.985f, hapticOnPress = true, onClick = { onSplitModeChange(mode) })
                             .padding(vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -1787,7 +1843,7 @@ private fun SettingsScreen(
                         placeholder = { Text(strings.searchAppsPlaceholder) },
                         leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                         singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
                     Spacer(modifier = Modifier.height(8.dp))
@@ -1818,13 +1874,13 @@ private fun SettingsScreen(
                                 .padding(16.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            CircularProgressIndicator(color = palette.emeraldPrimary)
+                            CircularProgressIndicator(color = palette.accentSolid)
                         }
                     } else {
                         Text(
                             text = "${settings.selectedPackages.size} / ${filteredApps.size}",
                             style = MaterialTheme.typography.labelMedium,
-                            color = palette.emeraldGlow
+                            color = palette.accentText
                         )
                     }
                 }
@@ -1834,13 +1890,13 @@ private fun SettingsScreen(
         if (settings.splitTunnelMode != SplitTunnelMode.ALL_APPS && !appsLoading) {
             items(filteredApps, key = { it.packageName }) { app ->
                 val checked = settings.selectedPackages.contains(app.packageName)
-                Card(
+                Surface(
                     modifier = Modifier
                         .fillMaxWidth()
                         .applePressFeedback(pressedScale = 0.985f, hapticOnPress = true, onClick = { onTogglePackage(app.packageName) }),
-                    colors = CardDefaults.cardColors(containerColor = palette.surfaceCard),
-                    border = BorderStroke(0.75.dp, if (checked) palette.emeraldPrimary else palette.hairline),
-                    shape = RoundedCornerShape(16.dp)
+                    color = palette.bgSurface,
+                    border = BorderStroke(0.75.dp, if (checked) palette.accentSolid else palette.borderHairline),
+                    shape = RoundedCornerShape(14.dp)
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
@@ -1853,8 +1909,8 @@ private fun SettingsScreen(
                                 bitmap = app.icon,
                                 contentDescription = app.label,
                                 modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(8.dp))
                             )
                             Spacer(modifier = Modifier.width(10.dp))
                         }
@@ -1882,7 +1938,7 @@ private fun SettingsScreen(
                             clipboard.setText(AnnotatedString(json))
                         },
                         modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(14.dp)
+                        shape = RoundedCornerShape(12.dp)
                     ) {
                         Icon(Icons.Rounded.FileUpload, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
@@ -1891,7 +1947,7 @@ private fun SettingsScreen(
                     OutlinedButton(
                         onClick = { showImportDialog = true },
                         modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(14.dp)
+                        shape = RoundedCornerShape(12.dp)
                     ) {
                         Icon(Icons.Rounded.FileDownload, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
@@ -1910,23 +1966,20 @@ private fun SettingsScreen(
                     checked = settings.ipv6Enabled,
                     onCheckedChange = onIpv6Toggle
                 )
-                HorizontalDivider(color = palette.hairline, modifier = Modifier.padding(vertical = 8.dp))
+                HorizontalDivider(color = palette.borderHairline, modifier = Modifier.padding(vertical = 8.dp))
                 SettingSwitchRow(
                     title = strings.bootStartTitle,
                     subtitle = strings.bootStartDesc,
                     checked = settings.autoStartOnBoot,
                     onCheckedChange = onAutoStartToggle
                 )
-                HorizontalDivider(color = palette.hairline, modifier = Modifier.padding(vertical = 10.dp))
+                HorizontalDivider(color = palette.borderHairline, modifier = Modifier.padding(vertical = 10.dp))
                 OutlinedButton(
                     onClick = onReopenOnboarding,
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp)
+                    shape = RoundedCornerShape(12.dp)
                 ) {
-                    Text(
-                        if (settings.appLanguage == AppLanguage.TR) "Kurulum Sihirbazını Tekrar Aç"
-                        else "Re-open Setup Wizard"
-                    )
+                    Text(if (isTr) "Kurulum Sihirbazını Tekrar Aç" else "Re-open Setup Wizard")
                 }
             }
         }
@@ -1973,7 +2026,7 @@ private fun LogsScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 108.dp)
+            .padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 106.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -2004,12 +2057,12 @@ private fun LogsScreen(
         Card(
             modifier = Modifier.fillMaxSize(),
             colors = CardDefaults.cardColors(containerColor = palette.logBackground),
-            border = BorderStroke(0.75.dp, palette.hairline),
-            shape = RoundedCornerShape(22.dp)
+            border = BorderStroke(0.75.dp, palette.borderHairline),
+            shape = RoundedCornerShape(16.dp)
         ) {
             if (logs.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(strings.logsEmpty, color = Color(0xFF8E8E93), style = MaterialTheme.typography.bodyMedium)
+                    Text(strings.logsEmpty, color = palette.textSecondary, style = MaterialTheme.typography.bodyMedium)
                 }
             } else {
                 LazyColumn(
@@ -2019,9 +2072,9 @@ private fun LogsScreen(
                 ) {
                     items(logs.asReversed()) { entry ->
                         val levelColor = when (entry.level) {
-                            "ERROR" -> Color(0xFFFF453A)
-                            "WARN" -> Color(0xFFFF9F0A)
-                            else -> Color(0xFF30D158)
+                            "ERROR" -> palette.statusError
+                            "WARN" -> palette.statusWarning
+                            else -> palette.statusSuccess
                         }
                         Text(
                             text = "[${entry.timestamp}] [${entry.level}] ${entry.message}",

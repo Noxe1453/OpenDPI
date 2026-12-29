@@ -31,6 +31,14 @@ enum class AppLanguage {
     EN
 }
 
+enum class AccentSkin(val labelTr: String, val labelEn: String) {
+    EMERALD("Zümrüt", "Emerald"),
+    COBALT("Kobalt", "Cobalt"),
+    VIOLET("Mor", "Violet"),
+    AMBER("Kehribar", "Amber"),
+    TITANIUM("Titanyum", "Titanium")
+}
+
 data class TrafficStats(
     val txPackets: Long = 0L,
     val txBytes: Long = 0L,
@@ -100,6 +108,7 @@ data class AppSettings(
     val ipv6Enabled: Boolean = false,
     val autoStartOnBoot: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.DARK,
+    val accentSkin: AccentSkin = AccentSkin.EMERALD,
     val appLanguage: AppLanguage = AppLanguage.TR,
     val onboardingCompleted: Boolean = false
 ) {

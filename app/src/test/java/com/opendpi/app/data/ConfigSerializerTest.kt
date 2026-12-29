@@ -1,5 +1,6 @@
 package com.opendpi.app.data
 
+import com.opendpi.app.model.AccentSkin
 import com.opendpi.app.model.AppLanguage
 import com.opendpi.app.model.AppSettings
 import com.opendpi.app.model.DnsProviders
@@ -31,6 +32,7 @@ class ConfigSerializerTest {
             ipv6Enabled = true,
             autoStartOnBoot = true,
             themeMode = ThemeMode.LIGHT,
+            accentSkin = AccentSkin.COBALT,
             appLanguage = AppLanguage.EN
         )
 

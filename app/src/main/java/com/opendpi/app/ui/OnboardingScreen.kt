@@ -7,6 +7,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -19,8 +20,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -29,6 +32,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.LockOpen
@@ -36,14 +40,12 @@ import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -61,13 +63,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.opendpi.app.model.AccentSkin
 import com.opendpi.app.model.AppLanguage
 import com.opendpi.app.model.AppSettings
 import com.opendpi.app.model.DpiProfiles
 import com.opendpi.app.model.ProfileTestResult
-import com.opendpi.app.ui.components.AppleSprings
+import com.opendpi.app.ui.components.AmoledSection
+import com.opendpi.app.ui.components.MotionTokens
 import com.opendpi.app.ui.components.applePressFeedback
 import com.opendpi.app.ui.theme.LocalOpenDpiPalette
+import com.opendpi.app.ui.theme.LocalReducedMotion
+import com.opendpi.app.ui.theme.skinPreviewColor
 
 @Composable
 fun OnboardingScreen(
@@ -76,156 +82,172 @@ fun OnboardingScreen(
     testResults: List<ProfileTestResult>,
     isTestingProfiles: Boolean,
     onLanguageChange: (AppLanguage) -> Unit,
+    onSkinChange: (AccentSkin) -> Unit,
     onRunAutoTest: () -> Unit,
     onSelectProfile: (String) -> Unit,
     onFinish: (startImmediately: Boolean) -> Unit
 ) {
     val palette = LocalOpenDpiPalette.current
+    val reducedMotion = LocalReducedMotion.current
     val isTr = settings.appLanguage == AppLanguage.TR
     var step by remember { mutableIntStateOf(0) }
 
-    Scaffold(
-        containerColor = palette.background
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .padding(horizontal = 22.dp, vertical = 18.dp),
-            verticalArrangement = Arrangement.SpaceBetween
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(palette.bgCanvas)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 22.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        // Top progress pills + Skip
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            // Top bar: Step dots + Skip
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    repeat(3) { idx ->
-                        val active = idx == step
-                        val dotWidth by animateDpAsState(
-                            targetValue = if (active) 28.dp else 8.dp,
-                            animationSpec = AppleSprings.crisp(),
-                            label = "dotWidth"
-                        )
-                        Box(
-                            modifier = Modifier
-                                .height(8.dp)
-                                .width(dotWidth)
-                                .clip(CircleShape)
-                                .background(
-                                    if (active) palette.emeraldPrimary else palette.borderSubtle
-                                )
-                        )
-                    }
-                }
-                TextButton(onClick = { onFinish(false) }) {
-                    Text(
-                        text = if (isTr) "Atla" else "Skip",
-                        color = palette.textSecondary
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                repeat(3) { idx ->
+                    val active = idx == step
+                    val dotWidth by animateDpAsState(
+                        targetValue = if (active) 28.dp else 8.dp,
+                        animationSpec = MotionTokens.stateTween(),
+                        label = "dotWidth"
+                    )
+                    Box(
+                        modifier = Modifier
+                            .height(8.dp)
+                            .width(dotWidth)
+                            .clip(CircleShape)
+                            .background(if (active) palette.accentSolid else palette.borderStrong)
                     )
                 }
             }
+            TextButton(onClick = { onFinish(false) }) {
+                Text(
+                    text = if (isTr) "Atla" else "Skip",
+                    color = palette.textSecondary
+                )
+            }
+        }
 
-            // Center step content
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                contentAlignment = Alignment.Center
-            ) {
-                AnimatedContent(
-                    targetState = step,
-                    transitionSpec = {
-                        fadeIn(animationSpec = AppleSprings.crisp()) togetherWith
-                            fadeOut(animationSpec = AppleSprings.crisp())
-                    },
-                    label = "onboardingStep"
-                ) { currentStep ->
-                    when (currentStep) {
-                        0 -> WelcomeStep(
-                            isTr = isTr,
-                            currentLang = settings.appLanguage,
-                            onLanguageChange = onLanguageChange
+        // Step content with GPU-only scale(0.96 -> 1) + fade transition (never scale(0))
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
+            contentAlignment = Alignment.Center
+        ) {
+            AnimatedContent(
+                targetState = step,
+                transitionSpec = {
+                    val enter = if (reducedMotion) {
+                        fadeIn(MotionTokens.transitionTween())
+                    } else {
+                        fadeIn(MotionTokens.transitionTween()) + scaleIn(
+                            initialScale = 0.96f,
+                            animationSpec = MotionTokens.transitionTween()
                         )
-                        1 -> BatteryStep(
-                            isTr = isTr,
-                            batteryExempt = batteryExempt
-                        )
-                        else -> AutoProfileStep(
-                            isTr = isTr,
-                            selectedProfileId = settings.selectedProfileId,
-                            testResults = testResults,
-                            isTesting = isTestingProfiles,
-                            onRunAutoTest = onRunAutoTest,
-                            onSelectProfile = onSelectProfile
+                    }
+                    enter togetherWith fadeOut(MotionTokens.stateTween())
+                },
+                label = "onboardingStep"
+            ) { currentStep ->
+                when (currentStep) {
+                    0 -> WelcomeStep(
+                        isTr = isTr,
+                        currentLang = settings.appLanguage,
+                        currentSkin = settings.accentSkin,
+                        onLanguageChange = onLanguageChange,
+                        onSkinChange = onSkinChange
+                    )
+                    1 -> BatteryStep(
+                        isTr = isTr,
+                        batteryExempt = batteryExempt
+                    )
+                    else -> AutoProfileStep(
+                        isTr = isTr,
+                        selectedProfileId = settings.selectedProfileId,
+                        testResults = testResults,
+                        isTesting = isTestingProfiles,
+                        onRunAutoTest = onRunAutoTest,
+                        onSelectProfile = onSelectProfile
+                    )
+                }
+            }
+        }
+
+        // Bottom controls (exactly 1 filled primary CTA per step)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (step < 2) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    if (step > 0) {
+                        OutlinedButton(
+                            onClick = { step-- },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(52.dp)
+                                .applePressFeedback(pressedScale = 0.97f, hapticOnPress = true),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Text(if (isTr) "Geri" else "Back")
+                        }
+                    }
+                    Button(
+                        onClick = { step++ },
+                        modifier = Modifier
+                            .weight(if (step > 0) 1.5f else 1f)
+                            .height(52.dp)
+                            .applePressFeedback(pressedScale = 0.97f, hapticOnPress = true),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = palette.accentSolid,
+                            contentColor = palette.accentOnSolid
+                        ),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Text(
+                            text = if (isTr) "Devam Et" else "Continue",
+                            fontWeight = FontWeight.Bold
                         )
                     }
                 }
-            }
-
-            // Bottom navigation
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (step < 2) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        if (step > 0) {
-                            OutlinedButton(
-                                onClick = { step-- },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(52.dp),
-                                shape = RoundedCornerShape(14.dp)
-                            ) {
-                                Text(if (isTr) "Geri" else "Back")
-                            }
-                        }
-                        Button(
-                            onClick = { step++ },
-                            modifier = Modifier
-                                .weight(if (step > 0) 1.5f else 1f)
-                                .height(52.dp)
-                                .applePressFeedback(pressedScale = 0.96f, hapticOnPress = true),
-                            shape = RoundedCornerShape(16.dp)
-                        ) {
-                            Text(
-                                text = if (isTr) "Devam Et" else "Continue",
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
+            } else {
+                Button(
+                    onClick = { onFinish(true) },
+                    enabled = !isTestingProfiles,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(54.dp)
+                        .applePressFeedback(pressedScale = 0.97f, hapticOnPress = true),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = palette.accentSolid,
+                        contentColor = palette.accentOnSolid
+                    ),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Text(
+                        text = if (isTr) "Kurulumu Tamamla ve Başlat" else "Finish & Start OpenDPI",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    TextButton(onClick = { step-- }) {
+                        Text(if (isTr) "Geri" else "Back", color = palette.textSecondary)
                     }
-                } else {
-                    Button(
-                        onClick = { onFinish(true) },
-                        enabled = !isTestingProfiles,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(54.dp)
-                            .applePressFeedback(pressedScale = 0.96f, hapticOnPress = true),
-                        shape = RoundedCornerShape(16.dp)
-                    ) {
+                    TextButton(onClick = { onFinish(false) }) {
                         Text(
-                            text = if (isTr) "Kurulumu Tamamla ve Başlat" else "Finish & Start OpenDPI",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp
+                            text = if (isTr) "Başlatmadan Geç" else "Skip Start",
+                            color = palette.textSecondary
                         )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        TextButton(onClick = { step-- }) {
-                            Text(if (isTr) "Geri" else "Back", color = palette.textSecondary)
-                        }
-                        TextButton(onClick = { onFinish(false) }) {
-                            Text(
-                                text = if (isTr) "Başlatmadan Ana Ekrana Geç" else "Go to Home without Starting",
-                                color = palette.textSecondary
-                            )
-                        }
                     }
                 }
             }
@@ -237,7 +259,9 @@ fun OnboardingScreen(
 private fun WelcomeStep(
     isTr: Boolean,
     currentLang: AppLanguage,
-    onLanguageChange: (AppLanguage) -> Unit
+    currentSkin: AccentSkin,
+    onLanguageChange: (AppLanguage) -> Unit,
+    onSkinChange: (AccentSkin) -> Unit
 ) {
     val palette = LocalOpenDpiPalette.current
     Column(
@@ -246,38 +270,41 @@ private fun WelcomeStep(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Surface(
-            modifier = Modifier.size(86.dp),
+            modifier = Modifier.size(80.dp),
             shape = CircleShape,
-            color = palette.emeraldPrimary.copy(alpha = 0.16f),
-            border = BorderStroke(2.dp, palette.emeraldPrimary)
+            color = palette.accentContainer,
+            border = BorderStroke(1.5.dp, palette.accentSolid)
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     imageVector = Icons.Rounded.Shield,
                     contentDescription = null,
-                    tint = palette.emeraldGlow,
-                    modifier = Modifier.size(44.dp)
+                    tint = palette.accentText,
+                    modifier = Modifier.size(40.dp)
                 )
             }
         }
 
-        Text(
-            text = if (isTr) "OpenDPI'a Hoş Geldin" else "Welcome to OpenDPI",
-            style = MaterialTheme.typography.headlineLarge,
-            color = palette.textPrimary,
-            textAlign = TextAlign.Center
-        )
-        Text(
-            text = if (isTr) {
-                "Discord, Roblox ve engellenmiş tüm uygulama/sitelere internet hızından kayıp vermeden eriş."
-            } else {
-                "Access Discord, Roblox, and any DPI-blocked apps or sites with zero speed loss."
-            },
-            style = MaterialTheme.typography.bodyMedium,
-            color = palette.textSecondary,
-            textAlign = TextAlign.Center
-        )
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                text = if (isTr) "OpenDPI'a Hoş Geldin" else "Welcome to OpenDPI",
+                style = MaterialTheme.typography.headlineLarge,
+                color = palette.textPrimary,
+                textAlign = TextAlign.Center
+            )
+            Text(
+                text = if (isTr) {
+                    "Discord, Roblox ve engellenmiş tüm uygulamalara hız kaybı olmadan eriş."
+                } else {
+                    "Access Discord, Roblox, and DPI-blocked apps with zero speed loss."
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = palette.textSecondary,
+                textAlign = TextAlign.Center
+            )
+        }
 
+        // Language chips + AMOLED Skin swatches right on Welcome!
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(
                 selected = currentLang == AppLanguage.TR,
@@ -291,21 +318,58 @@ private fun WelcomeStep(
             )
         }
 
-        OnboardingFeatureTile(
-            icon = Icons.Rounded.Bolt,
-            title = if (isTr) "Sıfır Hız Kaybı & Minimum Ping" else "Zero Speed Loss & Minimum Ping",
-            subtitle = if (isTr) "Uzak VPN sunucusu yok; trafik doğrudan telefonundan çıkar." else "No remote VPN server; traffic goes directly from your phone."
-        )
-        OnboardingFeatureTile(
-            icon = Icons.Rounded.Dns,
-            title = if (isTr) "Dahili Şifreli DNS (DoH)" else "Built-in Encrypted DNS (DoH)",
-            subtitle = if (isTr) "İSS DNS zehirlenmesini ve port 53 müdahalesini tamamen aşar." else "Eliminates ISP DNS poisoning and port 53 hijacking."
-        )
-        OnboardingFeatureTile(
-            icon = Icons.Rounded.LockOpen,
-            title = if (isTr) "%100 Açık Kaynak • Root Gerekmez" else "100% Open Source • No Root",
-            subtitle = if (isTr) "Android yerel VpnService ile tüm cihazda güvenli çalışır." else "Runs safely via Android's built-in local VpnService."
-        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            AccentSkin.entries.forEach { skin ->
+                val swatch = skinPreviewColor(skin, palette.isDark)
+                val selected = skin == currentSkin
+                Surface(
+                    modifier = Modifier
+                        .size(if (selected) 38.dp else 32.dp)
+                        .applePressFeedback(pressedScale = 0.9f, hapticOnPress = true, onClick = { onSkinChange(skin) }),
+                    shape = CircleShape,
+                    color = swatch,
+                    border = BorderStroke(
+                        width = if (selected) 2.5.dp else 1.dp,
+                        color = if (selected) palette.textPrimary else palette.borderHairline
+                    )
+                ) {
+                    if (selected) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.Rounded.Check,
+                                contentDescription = null,
+                                tint = palette.accentOnSolid,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Single clean grouped feature surface (zero repeated card-grid clutter)
+        AmoledSection {
+            OnboardingFeatureRow(
+                icon = Icons.Rounded.Bolt,
+                title = if (isTr) "Sıfır Hız Kaybı • MTU 1420" else "Zero Speed Loss • MTU 1420",
+                subtitle = if (isTr) "Uzak sunucu yok; trafik doğrudan telefonundan çıkar." else "No remote VPN server; traffic routes directly from your phone."
+            )
+            HorizontalDivider(color = palette.borderHairline, modifier = Modifier.padding(vertical = 12.dp))
+            OnboardingFeatureRow(
+                icon = Icons.Rounded.Dns,
+                title = if (isTr) "64-Slot Optimize Şifreli DNS (DoH)" else "64-Slot Optimized Encrypted DoH",
+                subtitle = if (isTr) "ECS destekli Google DNS ile Roblox/Discord düşük ping." else "ECS-enabled Google DNS keeps game servers nearby."
+            )
+            HorizontalDivider(color = palette.borderHairline, modifier = Modifier.padding(vertical = 12.dp))
+            OnboardingFeatureRow(
+                icon = Icons.Rounded.LockOpen,
+                title = if (isTr) "%100 Açık Kaynak • Root Gerekmez" else "100% Open Source • No Root",
+                subtitle = if (isTr) "Yerel VpnService ile tüm cihazda güvenli çalışır." else "Runs safely via Android's built-in local VpnService."
+            )
+        }
     }
 }
 
@@ -316,6 +380,7 @@ private fun BatteryStep(
 ) {
     val palette = LocalOpenDpiPalette.current
     val context = LocalContext.current
+    val badgeColor = if (batteryExempt) palette.statusSuccess else palette.statusWarning
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -323,17 +388,17 @@ private fun BatteryStep(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Surface(
-            modifier = Modifier.size(86.dp),
+            modifier = Modifier.size(80.dp),
             shape = CircleShape,
-            color = (if (batteryExempt) palette.emeraldPrimary else palette.amberWarning).copy(alpha = 0.16f),
-            border = BorderStroke(2.dp, if (batteryExempt) palette.emeraldPrimary else palette.amberWarning)
+            color = badgeColor.copy(alpha = 0.14f),
+            border = BorderStroke(1.5.dp, badgeColor)
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     imageVector = if (batteryExempt) Icons.Rounded.CheckCircle else Icons.Rounded.BatteryChargingFull,
                     contentDescription = null,
-                    tint = if (batteryExempt) palette.emeraldGlow else palette.amberWarning,
-                    modifier = Modifier.size(44.dp)
+                    tint = badgeColor,
+                    modifier = Modifier.size(40.dp)
                 )
             }
         }
@@ -346,23 +411,18 @@ private fun BatteryStep(
         )
         Text(
             text = if (isTr) {
-                "Roblox oynarken veya Discord sesli sohbetteyken Android'in OpenDPI'ı arka planda kapatmaması için pil kısıtlamasını kaldırmanı öneririz."
+                "Roblox oynarken veya Discord sesli sohbetteyken Android'in OpenDPI'ı kapatmaması için pil kısıtlamasını kaldırmanı öneririz."
             } else {
-                "To prevent Android (MIUI, OneUI, etc.) from killing OpenDPI during gaming or voice calls, disable battery optimization."
+                "Disable battery optimization so Android won't close OpenDPI during games or voice calls."
             },
             style = MaterialTheme.typography.bodyMedium,
             color = palette.textSecondary,
             textAlign = TextAlign.Center
         )
 
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = palette.surfaceCard),
-            border = BorderStroke(1.dp, if (batteryExempt) palette.emeraldPrimary else palette.borderSubtle),
-            shape = RoundedCornerShape(16.dp)
-        ) {
+        AmoledSection {
             Column(
-                modifier = Modifier.padding(18.dp),
+                modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -370,14 +430,14 @@ private fun BatteryStep(
                     text = if (batteryExempt) {
                         if (isTr) "Pil kısıtlaması kaldırıldı — OpenDPI kesintisiz çalışacak!" else "Battery optimization disabled — ready!"
                     } else {
-                        if (isTr) "Şu an pil kısıtlaması aktif (İsteğe bağlı ama önerilir)" else "Battery optimization currently active (Recommended to disable)"
+                        if (isTr) "Pil kısıtlaması şu an aktif (Önerilen: Kaldır)" else "Battery optimization active (Recommended: Disable)"
                     },
-                    color = if (batteryExempt) palette.emeraldGlow else palette.textPrimary,
+                    color = if (batteryExempt) palette.statusSuccess else palette.textPrimary,
                     style = MaterialTheme.typography.titleMedium,
                     textAlign = TextAlign.Center
                 )
                 if (!batteryExempt) {
-                    Button(
+                    OutlinedButton(
                         onClick = {
                             runCatching {
                                 val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
@@ -386,12 +446,15 @@ private fun BatteryStep(
                                 context.startActivity(intent)
                             }
                         },
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .applePressFeedback(pressedScale = 0.97f, hapticOnPress = true)
                     ) {
                         Text(
                             text = if (isTr) "Pil Kısıtlamasını Kaldır" else "Disable Battery Restriction",
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
                 }
@@ -418,72 +481,67 @@ private fun AutoProfileStep(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Surface(
-            modifier = Modifier.size(86.dp),
+            modifier = Modifier.size(80.dp),
             shape = CircleShape,
-            color = palette.skyAccent.copy(alpha = 0.16f),
-            border = BorderStroke(2.dp, palette.skyAccent)
+            color = palette.accentContainer,
+            border = BorderStroke(1.5.dp, palette.accentSolid)
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     imageVector = Icons.Rounded.Speed,
                     contentDescription = null,
-                    tint = palette.skyAccent,
-                    modifier = Modifier.size(44.dp)
+                    tint = palette.accentText,
+                    modifier = Modifier.size(40.dp)
                 )
             }
         }
 
         Text(
-            text = if (isTr) "Ağın İçin En İyi Profili Bul" else "Find Best Profile for Your Network",
+            text = if (isTr) "Ağın İçin En İyi Profili Bul" else "Find Best Profile",
             style = MaterialTheme.typography.headlineLarge,
             color = palette.textPrimary,
             textAlign = TextAlign.Center
         )
         Text(
             text = if (isTr) {
-                "Her internet sağlayıcısı farklı DPI uygular. Tek tuşla test edip ağındaki en hızlı profili otomatik seçebilirsin."
+                "Tek tuşla test edip bulunduğun ağdaki en hızlı DPI profilini otomatik seçebilirsin."
             } else {
-                "Different ISPs use different DPI filters. Run a quick test to automatically pick the fastest working profile."
+                "Run a quick test to pick the fastest working DPI profile for your current ISP."
             },
             style = MaterialTheme.typography.bodyMedium,
             color = palette.textSecondary,
             textAlign = TextAlign.Center
         )
 
-        Button(
+        OutlinedButton(
             onClick = onRunAutoTest,
             enabled = !isTesting,
-            colors = ButtonDefaults.buttonColors(containerColor = palette.skyAccent, contentColor = palette.background),
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(50.dp)
+                .height(48.dp)
+                .applePressFeedback(pressedScale = 0.97f, hapticOnPress = true)
         ) {
             if (isTesting) {
-                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = palette.background)
+                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = palette.accentSolid)
                 Spacer(modifier = Modifier.width(8.dp))
-                Text(if (isTr) "Profiller Test Ediliyor..." else "Testing Profiles...", fontWeight = FontWeight.Bold)
+                Text(if (isTr) "Profiller Test Ediliyor..." else "Testing Profiles...", fontWeight = FontWeight.SemiBold)
             } else {
-                Text(if (isTr) "Ağımı Şimdi Test Et" else "Test My Network Now", fontWeight = FontWeight.Bold)
+                Text(if (isTr) "Ağımı Şimdi Test Et" else "Test My Network Now", fontWeight = FontWeight.SemiBold)
             }
         }
 
         if (best != null && !isTesting) {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = palette.emeraldPrimary.copy(alpha = 0.14f)),
-                border = BorderStroke(1.5.dp, palette.emeraldPrimary),
-                shape = RoundedCornerShape(14.dp)
-            ) {
+            AmoledSection {
                 Row(
-                    modifier = Modifier.padding(14.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = if (isTr) "Önerilen En Hızlı Profil" else "Recommended Fastest Profile",
-                            color = palette.emeraldGlow,
+                            color = palette.accentText,
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold
                         )
@@ -491,7 +549,7 @@ private fun AutoProfileStep(
                         Text(
                             text = "${best.passedCount}/${best.totalCount} • ${best.averageLatencyMs} ms",
                             color = palette.textSecondary,
-                            style = MaterialTheme.typography.labelMedium
+                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum")
                         )
                     }
                     OutlinedButton(
@@ -518,35 +576,36 @@ private fun AutoProfileStep(
                     "Current profile: ${DpiProfiles.findById(selectedProfileId).name}"
                 },
                 style = MaterialTheme.typography.labelMedium,
-                color = palette.emeraldGlow
+                color = palette.accentText
             )
         }
     }
 }
 
 @Composable
-private fun OnboardingFeatureTile(
+private fun OnboardingFeatureRow(
     icon: ImageVector,
     title: String,
     subtitle: String
 ) {
     val palette = LocalOpenDpiPalette.current
-    Card(
+    Row(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = palette.surfaceCard),
-        border = BorderStroke(1.dp, palette.borderSubtle),
-        shape = RoundedCornerShape(14.dp)
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            modifier = Modifier.padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(palette.accentContainer),
+            contentAlignment = Alignment.Center
         ) {
-            Icon(icon, contentDescription = null, tint = palette.emeraldGlow, modifier = Modifier.size(26.dp))
-            Spacer(modifier = Modifier.width(12.dp))
-            Column {
-                Text(title, color = palette.textPrimary, style = MaterialTheme.typography.titleMedium)
-                Text(subtitle, color = palette.textSecondary, style = MaterialTheme.typography.labelMedium)
-            }
+            Icon(icon, contentDescription = null, tint = palette.accentText, modifier = Modifier.size(20.dp))
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Column {
+            Text(title, color = palette.textPrimary, style = MaterialTheme.typography.titleMedium)
+            Text(subtitle, color = palette.textSecondary, style = MaterialTheme.typography.labelMedium)
         }
     }
 }

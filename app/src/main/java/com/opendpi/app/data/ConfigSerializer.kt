@@ -1,5 +1,6 @@
 package com.opendpi.app.data
 
+import com.opendpi.app.model.AccentSkin
 import com.opendpi.app.model.AppLanguage
 import com.opendpi.app.model.AppSettings
 import com.opendpi.app.model.DnsProviders
@@ -33,6 +34,7 @@ object ConfigSerializer {
         sb.appendLine("""  "ipv6Enabled": ${settings.ipv6Enabled},""")
         sb.appendLine("""  "autoStartOnBoot": ${settings.autoStartOnBoot},""")
         sb.appendLine("""  "themeMode": "${settings.themeMode.name}",""")
+        sb.appendLine("""  "accentSkin": "${settings.accentSkin.name}",""")
         sb.appendLine("""  "appLanguage": "${settings.appLanguage.name}"""")
         sb.append("}")
         return sb.toString()
@@ -68,6 +70,10 @@ object ConfigSerializer {
             ?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() }
             ?: ThemeMode.DARK
 
+        val accentSkin = extractString(trimmed, "accentSkin")
+            ?.let { runCatching { AccentSkin.valueOf(it) }.getOrNull() }
+            ?: AccentSkin.EMERALD
+
         val appLanguage = extractString(trimmed, "appLanguage")
             ?.let { runCatching { AppLanguage.valueOf(it) }.getOrNull() }
             ?: AppLanguage.TR
@@ -92,6 +98,7 @@ object ConfigSerializer {
             ipv6Enabled = extractBoolean(trimmed, "ipv6Enabled") ?: false,
             autoStartOnBoot = extractBoolean(trimmed, "autoStartOnBoot") ?: false,
             themeMode = themeMode,
+            accentSkin = accentSkin,
             appLanguage = appLanguage
         )
     }

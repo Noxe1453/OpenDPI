@@ -14,6 +14,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.opendpi.app.data.ConfigSerializer
 import com.opendpi.app.data.PreferencesRepository
+import com.opendpi.app.model.AccentSkin
 import com.opendpi.app.model.AppLanguage
 import com.opendpi.app.model.AppSettings
 import com.opendpi.app.model.BeforeAfterTargetResult
@@ -284,6 +285,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setThemeMode(mode: ThemeMode) {
         viewModelScope.launch {
             repo.setThemeMode(mode)
+        }
+    }
+
+    fun setAccentSkin(skin: AccentSkin) {
+        viewModelScope.launch {
+            repo.setAccentSkin(skin)
         }
     }
 

@@ -104,20 +104,7 @@ object DiagnosticsTester {
             coroutineScope {
                 targets.mapIndexed { idx, target ->
                     async {
-                        val start = System.currentTimeMillis()
-                        var code = 0
-                        val ok = runCatching {
-                            val req = Request.Builder()
-                                .url(target.url)
-                                .head()
-                                .header("User-Agent", "OpenDPI-Diagnostics/1.1")
-                                .build()
-                            client.newCall(req).execute().use { resp ->
-                                code = resp.code
-                                resp.code in 200..499
-                            }
-                        }.getOrDefault(false)
-                        val elapsed = (System.currentTimeMillis() - start).coerceAtLeast(1L)
+                        val (ok, elapsed, code) = measureWarmRtt(client, target.url)
                         synchronized(results) {
                             results[idx] = DiagnosticTargetResult(
                                 name = target.name,
@@ -254,19 +241,42 @@ object DiagnosticsTester {
     }
 
     private fun probeUrl(client: OkHttpClient, url: String): Pair<Boolean, Long> {
-        val start = System.currentTimeMillis()
-        val ok = runCatching {
-            val req = Request.Builder()
-                .url(url)
-                .head()
-                .header("User-Agent", "OpenDPI-Compare/1.2")
-                .build()
+        val (ok, ms, _) = measureWarmRtt(client, url)
+        return Pair(ok, if (ok) ms else 0L)
+    }
+
+    /**
+     * Measures true 1-RTT latency by establishing the TCP/TLS connection on the first request
+     * and timing the second HEAD request over the warm HTTP/2 keep-alive socket.
+     */
+    private fun measureWarmRtt(client: OkHttpClient, url: String): Triple<Boolean, Long, Int> {
+        var code = 0
+        val req = Request.Builder()
+            .url(url)
+            .head()
+            .header("User-Agent", "OpenDPI-Diagnostics/1.0")
+            .build()
+
+        val coldStart = System.currentTimeMillis()
+        val firstOk = runCatching {
             client.newCall(req).execute().use { resp ->
+                code = resp.code
                 resp.code in 200..499
             }
         }.getOrDefault(false)
-        val elapsed = (System.currentTimeMillis() - start).coerceAtLeast(1L)
-        return Pair(ok, if (ok) elapsed else 0L)
+        val coldElapsed = (System.currentTimeMillis() - coldStart).coerceAtLeast(1L)
+        if (!firstOk) return Triple(false, 0L, code)
+
+        // Second request reuses the already-open TLS/HTTP2 socket -> true 1-RTT ping!
+        val warmStart = System.currentTimeMillis()
+        val warmOk = runCatching {
+            client.newCall(req).execute().use { resp ->
+                code = resp.code
+                resp.code in 200..499
+            }
+        }.getOrDefault(false)
+        val warmElapsed = (System.currentTimeMillis() - warmStart).coerceAtLeast(1L)
+        return Triple(true, if (warmOk) minOf(warmElapsed, coldElapsed) else coldElapsed, code)
     }
 
     suspend fun benchmarkDnsProviders(customDohUrl: String): List<DnsBenchmarkResult> =
