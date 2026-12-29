@@ -1,0 +1,60 @@
+name: OpenDPI Desktop Release (Linux & Windows)
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compile native Linux ciadpi
+        run: |
+          chmod +x desktop/build_ciadpi.sh desktop/run.sh desktop/install_linux.sh
+          ./desktop/build_ciadpi.sh
+
+      - name: Verify Python syntax
+        run: |
+          python3 -m py_compile desktop/doh_server.py desktop/os_integration.py desktop/opendpi_desktop.py
+
+      - name: Package OpenDPI-Desktop-Linux-x64.tar.gz
+        run: |
+          mkdir -p dist/OpenDPI-Desktop
+          cp -r desktop/* dist/OpenDPI-Desktop/
+          tar -czf OpenDPI-Desktop-Linux-x64.tar.gz -C dist OpenDPI-Desktop
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenDPI-Desktop-Linux-x64
+          path: OpenDPI-Desktop-Linux-x64.tar.gz
+
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compile native Windows ciadpi.exe
+        shell: pwsh
+        run: |
+          .\desktop\build_windows.ps1
+
+      - name: Verify Python syntax
+        shell: pwsh
+        run: |
+          python -m py_compile desktop\doh_server.py desktop\os_integration.py desktop\opendpi_desktop.py
+
+      - name: Package OpenDPI-Desktop-Windows-x64.zip
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist\OpenDPI-Desktop | Out-Null
+          Copy-Item -Recurse desktop\* dist\OpenDPI-Desktop\
+          Compress-Archive -Path dist\OpenDPI-Desktop -DestinationPath OpenDPI-Desktop-Windows-x64.zip -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenDPI-Desktop-Windows-x64
+          path: OpenDPI-Desktop-Windows-x64.zip

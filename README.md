@@ -37,7 +37,7 @@ Derlenen APK dosyaları:
 - `app/build/outputs/apk/release/app-release.apk`
 - `app/build/outputs/apk/debug/app-debug.apk`
 
-> Masaüstü prototipi (Linux/Windows) için `desktop/` klasöründeki `build_ciadpi.sh` ve `run.sh` dosyalarına bakabilirsiniz.
+> **Masaüstü Sürümü (Linux & Windows v1.0.0):** Android'in tüm özelliklerinin birebir masaüstü portu (yerel şifreli DoH, AdBlocker, 5 AMOLED tema, sistem proxy, uygulama tetikleyici, QR senkronizasyonu) [`desktop/`](desktop/README.md) klasöründedir (`build_ciadpi.sh` / `run.sh` / `build_windows.ps1` / `run_windows.bat`).
 
 ## Lisans
 Bu proje [MIT Lisansı](LICENSE) altında lisanslanmıştır. Üçüncü parti açık kaynak bileşenler için [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) dosyasına bakın.

@@ -174,6 +174,109 @@ static inline int nb_socket(int domain, int type)
 }
 
 
+/*
+ * Optional local UDP DNS resolver used by OpenDPI Desktop (when OPENDPI_DOH_PORT env is set).
+ * Routes hostname lookups through our local encrypted DoH + AdBlocker server so ISP DNS
+ * poisoning is defeated on Linux & Windows without requiring root/admin DNS changes.
+ * Returns: 0 = resolved, 1 = explicitly blocked (NXDOMAIN), -1 = error/fallback.
+ */
+static int resolve_via_local_doh(const char *host, int doh_port, union sockaddr_u *addr)
+{
+    uint8_t req[512];
+    uint8_t resp[512];
+    size_t off = 12;
+    const char *p = host;
+
+    memset(req, 0, sizeof(req));
+    req[0] = 0x5A; req[1] = 0xA5; /* txid */
+    req[2] = 0x01; req[3] = 0x00; /* RD=1 */
+    req[5] = 0x01;                /* QDCOUNT=1 */
+
+    while (*p) {
+        const char *dot = strchr(p, '.');
+        size_t llen = dot ? (size_t)(dot - p) : strlen(p);
+        if (llen == 0 || llen > 63 || off + 1 + llen + 6 > sizeof(req)) {
+            return -1;
+        }
+        req[off++] = (uint8_t)llen;
+        memcpy(req + off, p, llen);
+        off += llen;
+        if (!dot) break;
+        p = dot + 1;
+    }
+    req[off++] = 0;
+    req[off++] = 0; req[off++] = 1; /* QTYPE=A */
+    req[off++] = 0; req[off++] = 1; /* QCLASS=IN */
+
+    int fd = (int)socket(AF_INET, SOCK_DGRAM, 0);
+    if (fd < 0) return -1;
+
+    #ifdef _WIN32
+    DWORD tv = 2500;
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, (const char *)&tv, sizeof(tv));
+    #else
+    struct timeval tv = { .tv_sec = 2, .tv_usec = 500000 };
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, (const char *)&tv, sizeof(tv));
+    #endif
+
+    struct sockaddr_in dst = {0};
+    dst.sin_family = AF_INET;
+    dst.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    dst.sin_port = htons((uint16_t)doh_port);
+
+    if (sendto(fd, (const char *)req, (int)off, 0, (struct sockaddr *)&dst, sizeof(dst)) < 0) {
+        close(fd);
+        return -1;
+    }
+    ssize_t n = recv(fd, (char *)resp, sizeof(resp), 0);
+    close(fd);
+    if (n < 12) return -1;
+
+    int rcode = resp[3] & 0x0F;
+    if (rcode == 3) {
+        /* NXDOMAIN (e.g. blocked by local AdBlocker) -> refuse without OS fallback */
+        return 1;
+    }
+    int qdcount = (resp[4] << 8) | resp[5];
+    int ancount = (resp[6] << 8) | resp[7];
+    if (rcode != 0 || ancount <= 0) return -1;
+
+    size_t pos = 12;
+    for (int i = 0; i < qdcount; i++) {
+        while (pos < (size_t)n && resp[pos] != 0) {
+            if ((resp[pos] & 0xC0) == 0xC0) { pos += 2; goto q_done; }
+            pos += 1 + resp[pos];
+        }
+        if (pos < (size_t)n) pos++;
+    q_done:
+        pos += 4;
+        if (pos > (size_t)n) return -1;
+    }
+    for (int i = 0; i < ancount; i++) {
+        if (pos >= (size_t)n) break;
+        if ((resp[pos] & 0xC0) == 0xC0) {
+            pos += 2;
+        } else {
+            while (pos < (size_t)n && resp[pos] != 0) pos += 1 + resp[pos];
+            if (pos < (size_t)n) pos++;
+        }
+        if (pos + 10 > (size_t)n) break;
+        uint16_t rtype = (uint16_t)((resp[pos] << 8) | resp[pos + 1]);
+        uint16_t rdlen = (uint16_t)((resp[pos + 8] << 8) | resp[pos + 9]);
+        pos += 10;
+        if (pos + rdlen > (size_t)n) break;
+        if (rtype == 1 && rdlen == 4) {
+            memset(addr, 0, sizeof(*addr));
+            addr->in.sin_family = AF_INET;
+            memcpy(&addr->in.sin_addr, resp + pos, 4);
+            return 0;
+        }
+        pos += rdlen;
+    }
+    return -1;
+}
+
+
 static int resolve(const char *chost, int len, 
         union sockaddr_u *addr, int type) 
 {
@@ -190,6 +293,21 @@ static int resolve(const char *chost, int len,
     memcpy(host, chost, len);
     
     LOG(LOG_S, "resolve: %s\n", host);
+
+    if (params.resolve) {
+        const char *doh_env = getenv("OPENDPI_DOH_PORT");
+        int doh_port = doh_env ? atoi(doh_env) : 0;
+        if (doh_port > 0) {
+            struct in_addr tmp4;
+            struct in6_addr tmp6;
+            if (inet_pton(AF_INET, host, &tmp4) != 1 &&
+                    inet_pton(AF_INET6, host, &tmp6) != 1) {
+                int r = resolve_via_local_doh(host, doh_port, addr);
+                if (r == 0) return 0;
+                if (r == 1) return -1; /* Blocked by AdBlocker */
+            }
+        }
+    }
     
     if (getaddrinfo(host, 0, &hints, &res) || !res) {
         return -1;

@@ -15,3 +15,8 @@ keystore/
 keystore.properties
 /*.apk
 desktop/bin/
+desktop/__pycache__/
+*.pyc
+desktop/dist/
+desktop/build/
+*.spec

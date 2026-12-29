@@ -1,530 +1,1830 @@
-<!DOCTYPE html>
-<html lang="tr">
+<!doctype html>
+<html lang="tr" data-theme="DARK" data-skin="EMERALD">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>OpenDPI Desktop</title>
-  <link rel="icon" type="image/png" href="/icon.png" />
-  <style>
-    :root {
-      --bg: #000000;
-      --surface: #000000;
-      --control: #121214;
-      --border: #242428;
-      --border-strong: #3A3A3E;
-      --text: #F5F5F7;
-      --text-2: #9A9AA0;
-      --text-3: #636368;
-      --accent: #30D158;
-      --accent-text: #4AE06D;
-      --accent-bg: #0A2E14;
-      --info: #3B9EFF;
-      --warn: #FF9F0A;
-      --err: #FF453A;
-    }
-    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-font-smoothing: antialiased; }
-    body {
-      background: var(--bg);
-      color: var(--text);
-      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", sans-serif;
-      min-height: 100vh;
-      display: flex;
-      justify-content: center;
-      padding: 16px 16px 88px;
-      user-select: none;
-    }
-    .shell { width: 100%; max-width: 440px; display: flex; flex-direction: column; gap: 14px; }
-    .header { display: flex; align-items: center; justify-content: space-between; }
-    .brand { display: flex; align-items: center; gap: 10px; }
-    .brand img { width: 34px; height: 34px; border-radius: 9px; }
-    .brand h1 { font-size: 20px; font-weight: 700; letter-spacing: -0.4px; }
-    .brand p { font-size: 11px; color: var(--text-2); }
-    .chip {
-      font-size: 11px; font-weight: 700; padding: 5px 10px; border-radius: 999px;
-      border: 1px solid var(--border); color: var(--text-2); background: var(--surface);
-      font-variant-numeric: tabular-nums;
-    }
-    .chip.on { color: var(--accent-text); background: var(--accent-bg); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1" />
+<title>OpenDPI Desktop v1.0.0</title>
+<link rel="icon" href="/icon.png" />
+<style>
+  :root {
+    --bg: #000000;
+    --surface: #0B0D11;
+    --surface-2: #12151C;
+    --surface-3: #1A1E28;
+    --border: rgba(255, 255, 255, 0.085);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --text: #F5F7FA;
+    --text-2: #98A2B3;
+    --text-3: #667085;
+    --accent: #30D158;
+    --accent-soft: rgba(48, 209, 88, 0.14);
+    --accent-border: rgba(48, 209, 88, 0.38);
+    --accent-glow: rgba(48, 209, 88, 0.28);
+    --accent-fg: #031509;
+    --ok: #30D158;
+    --ok-soft: rgba(48, 209, 88, 0.14);
+    --warn: #FF9F0A;
+    --warn-soft: rgba(255, 159, 10, 0.15);
+    --err: #FF453A;
+    --err-soft: rgba(255, 69, 58, 0.15);
+    --info-blue: #0A84FF;
+    --info-blue-soft: rgba(10, 132, 255, 0.15);
+    --nav-bg: rgba(14, 16, 21, 0.88);
+    --modal-backdrop: rgba(0, 0, 0, 0.76);
+    --shadow-card: 0 1px 0 rgba(255,255,255,0.04) inset;
+    --radius-lg: 20px;
+    --radius-md: 14px;
+    --radius-sm: 10px;
+    --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, sans-serif;
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  }
 
-    .orb-wrap { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 10px 0; }
-    .orb-box { position: relative; width: 184px; height: 184px; display: grid; place-items: center; }
-    .orb-aura {
-      position: absolute; inset: 0; border-radius: 50%;
-      background: radial-gradient(circle, var(--accent) 0%, transparent 70%);
-      opacity: 0; transition: opacity 220ms cubic-bezier(0.23, 1, 0.32, 1);
-      pointer-events: none;
-    }
-    .orb-box.on .orb-aura { opacity: 0.24; }
-    .orb-btn {
-      width: 152px; height: 152px; border-radius: 50%;
-      border: 1.5px solid var(--border-strong);
-      background: var(--surface);
-      color: var(--text);
-      cursor: pointer;
-      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
-      transition: transform 140ms cubic-bezier(0.23, 1, 0.32, 1), border-color 200ms, background 200ms;
-    }
-    .orb-btn:active { transform: scale(0.93); }
-    .orb-box.on .orb-btn { border-width: 2.25px; border-color: var(--accent); background: var(--accent-bg); color: var(--accent-text); }
-    .orb-label { font-size: 11px; font-weight: 700; letter-spacing: 1.4px; }
-    .status-line { font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; display: flex; gap: 8px; align-items: center; }
-    .sub-line { font-size: 12px; color: var(--text-2); }
+  html[data-theme="LIGHT"] {
+    --bg: #F3F5F8;
+    --surface: #FFFFFF;
+    --surface-2: #F0F2F6;
+    --surface-3: #E6E9F0;
+    --border: rgba(15, 23, 42, 0.085);
+    --border-strong: rgba(15, 23, 42, 0.18);
+    --text: #0F172A;
+    --text-2: #475569;
+    --text-3: #64748B;
+    --nav-bg: rgba(255, 255, 255, 0.90);
+    --modal-backdrop: rgba(15, 23, 42, 0.45);
+    --shadow-card: 0 4px 16px rgba(15, 23, 42, 0.05);
+  }
 
-    .card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 16px;
-      padding: 14px 16px;
-      display: flex; flex-direction: column; gap: 10px;
-    }
-    .card-title { font-size: 13px; font-weight: 600; color: var(--text-2); display: flex; justify-content: space-between; align-items: center; }
-    .divider { height: 1px; background: var(--border); width: 100%; }
+  html[data-skin="EMERALD"] {
+    --accent: #30D158; --accent-soft: rgba(48,209,88,0.14);
+    --accent-border: rgba(48,209,88,0.40); --accent-glow: rgba(48,209,88,0.28); --accent-fg: #031509;
+  }
+  html[data-skin="ELECTRIC_BLUE"] {
+    --accent: #0A84FF; --accent-soft: rgba(10,132,255,0.14);
+    --accent-border: rgba(10,132,255,0.42); --accent-glow: rgba(10,132,255,0.30); --accent-fg: #FFFFFF;
+  }
+  html[data-skin="HYPER_VIOLET"] {
+    --accent: #BF5AF2; --accent-soft: rgba(191,90,242,0.15);
+    --accent-border: rgba(191,90,242,0.42); --accent-glow: rgba(191,90,242,0.30); --accent-fg: #FFFFFF;
+  }
+  html[data-skin="SOLAR_AMBER"] {
+    --accent: #FF9F0A; --accent-soft: rgba(255,159,10,0.15);
+    --accent-border: rgba(255,159,10,0.42); --accent-glow: rgba(255,159,10,0.28); --accent-fg: #1F1200;
+  }
+  html[data-skin="CRIMSON_PULSE"] {
+    --accent: #FF375F; --accent-soft: rgba(255,55,95,0.15);
+    --accent-border: rgba(255,55,95,0.42); --accent-glow: rgba(255,55,95,0.30); --accent-fg: #FFFFFF;
+  }
 
-    .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-    .row-col { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
-    .row-title { font-size: 14px; font-weight: 500; }
-    .row-sub { font-size: 11.5px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0;
+    background: var(--bg); color: var(--text);
+    font-family: var(--font); font-size: 14px; line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+  }
 
-    select, input[type="text"], textarea {
-      width: 100%; background: var(--control); color: var(--text);
-      border: 1px solid var(--border); border-radius: 11px;
-      padding: 9px 11px; font-size: 13px; outline: none; font-family: inherit;
-    }
-    select:focus, input:focus, textarea:focus { border-color: var(--accent); }
+  .app-shell {
+    max-width: 520px;
+    margin: 0 auto;
+    min-height: 100vh;
+    padding: 16px 16px 116px;
+    position: relative;
+  }
 
-    .btn {
-      background: var(--accent); color: #000; border: none; border-radius: 11px;
-      padding: 9px 14px; font-size: 13px; font-weight: 700; cursor: pointer;
-      transition: transform 140ms cubic-bezier(0.23, 1, 0.32, 1), opacity 140ms;
-    }
-    .btn:active { transform: scale(0.96); }
-    .btn.ghost {
-      background: var(--control); color: var(--text); border: 1px solid var(--border-strong); font-weight: 600;
-    }
-    .btn:disabled { opacity: 0.5; cursor: default; }
+  /* Header */
+  .topbar {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 10px; margin-bottom: 18px;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .brand-logo {
+    width: 34px; height: 34px; border-radius: 10px;
+    object-fit: cover; border: 1px solid var(--border-strong);
+    background: #000;
+  }
+  .brand-title { font-weight: 700; font-size: 16px; letter-spacing: -0.02em; display: flex; align-items: center; gap: 6px; }
+  .ver-pill {
+    font-size: 10px; font-weight: 600; padding: 2px 6px; border-radius: 99px;
+    background: var(--surface-2); color: var(--text-2); border: 1px solid var(--border);
+  }
+  .brand-sub { font-size: 11px; color: var(--text-3); display: flex; align-items: center; gap: 6px; }
+  .top-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 
-    .switch {
-      width: 44px; height: 26px; border-radius: 999px; background: var(--control);
-      border: 1px solid var(--border-strong); position: relative; cursor: pointer; flex-shrink: 0;
-      transition: background 180ms, border-color 180ms;
-    }
-    .switch::after {
-      content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px;
-      border-radius: 50%; background: var(--text); transition: transform 180ms cubic-bezier(0.23, 1, 0.32, 1);
-    }
-    .switch.on { background: var(--accent); border-color: var(--accent); }
-    .switch.on::after { transform: translateX(18px); background: #000; }
+  .icon-btn {
+    width: 34px; height: 34px; border-radius: 11px;
+    border: 1px solid var(--border); background: var(--surface);
+    color: var(--accent); display: inline-flex; align-items: center; justify-content: center;
+    cursor: pointer; transition: transform .14s ease, border-color .15s ease, background .15s ease;
+  }
+  .icon-btn:hover { border-color: var(--accent-border); background: var(--accent-soft); }
+  .icon-btn:active { transform: scale(0.93); }
+  .icon-btn svg { width: 17px; height: 17px; }
 
-    .skins { display: flex; justify-content: space-between; }
-    .skin-dot {
-      width: 32px; height: 32px; border-radius: 50%; cursor: pointer;
-      border: 2px solid transparent; transition: transform 140ms;
-    }
-    .skin-dot:active { transform: scale(0.9); }
-    .skin-dot.active { border-color: #fff; }
+  .status-pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 5px 10px; border-radius: 99px;
+    font-size: 11px; font-weight: 700; letter-spacing: 0.03em;
+    border: 1px solid var(--border); background: var(--surface); color: var(--text-2);
+    transition: all .2s ease;
+  }
+  .status-pill.active {
+    background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent);
+  }
+  .status-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); }
+  .status-pill.active .status-dot {
+    background: var(--accent); box-shadow: 0 0 8px var(--accent);
+  }
 
-    .spark { width: 100%; height: 42px; display: block; }
-    .diag-row { display: flex; justify-content: space-between; font-size: 13px; padding: 6px 0; border-bottom: 1px solid var(--border); font-variant-numeric: tabular-nums; }
-    .diag-row:last-child { border-bottom: none; }
-    .ok { color: var(--accent-text); font-weight: 700; }
-    .bad { color: var(--err); font-weight: 700; }
+  /* Views */
+  .view { display: none; animation: fadeIn .18s ease; }
+  .view.active { display: block; }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
 
-    .logs {
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; line-height: 1.5;
-      max-height: 260px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px;
-      user-select: text;
-    }
-    .log-INFO { color: var(--accent-text); }
-    .log-WARN { color: var(--warn); }
-    .log-ERROR { color: var(--err); }
+  /* Cards */
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 15px;
+    margin-bottom: 12px;
+    box-shadow: var(--shadow-card);
+  }
+  .card-title-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    margin-bottom: 10px;
+  }
+  .card-title {
+    font-size: 13px; font-weight: 700; color: var(--text);
+    display: flex; align-items: center; gap: 8px;
+  }
+  .card-title svg { width: 16px; height: 16px; color: var(--accent); flex-shrink: 0; }
+  .card-sub { font-size: 12px; color: var(--text-2); }
 
-    .tabbar {
-      position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%);
-      width: calc(100% - 32px); max-width: 440px;
-      background: #08080A; border: 1px solid var(--border); border-radius: 26px;
-      padding: 6px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px;
-    }
-    .tab {
-      border: none; background: transparent; color: var(--text-2);
-      border-radius: 20px; padding: 9px 6px; font-size: 12px; font-weight: 600; cursor: pointer;
-      transition: background 180ms, color 180ms;
-    }
-    .tab.active { background: var(--accent-bg); color: var(--accent-text); }
-    .hidden { display: none !important; }
-    .toast {
-      position: fixed; bottom: 78px; left: 50%; transform: translateX(-50%);
-      background: #141418; border: 1px solid var(--border-strong); color: var(--text);
-      padding: 8px 14px; border-radius: 12px; font-size: 12px; opacity: 0; pointer-events: none;
-      transition: opacity 180ms;
-    }
-    .toast.show { opacity: 1; }
-  </style>
+  /* Power Orb Hero */
+  .hero-wrap {
+    display: flex; flex-direction: column; align-items: center;
+    padding: 10px 0 18px; text-align: center;
+  }
+  .orb-stage {
+    position: relative; width: 176px; height: 176px;
+    display: flex; align-items: center; justify-content: center;
+    margin-bottom: 14px;
+  }
+  .orb-ring {
+    position: absolute; inset: 0; border-radius: 50%;
+    border: 1.5px solid var(--border);
+    transition: all .3s cubic-bezier(.22,1,.36,1);
+  }
+  .orb-stage.connected .orb-ring {
+    border-color: var(--accent-border);
+    box-shadow: 0 0 42px var(--accent-glow), inset 0 0 24px var(--accent-soft);
+    animation: pulseRing 2.6s ease-in-out infinite;
+  }
+  @keyframes pulseRing {
+    0%, 100% { transform: scale(1); opacity: 0.92; }
+    50% { transform: scale(1.045); opacity: 0.55; }
+  }
+  .orb-btn {
+    position: relative; width: 140px; height: 140px; border-radius: 50%;
+    border: 1.5px solid var(--border-strong);
+    background: radial-gradient(circle at 35% 28%, var(--surface-3), var(--surface));
+    color: var(--text);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px;
+    cursor: pointer; outline: none;
+    transition: transform .18s cubic-bezier(.22,1,.36,1), border-color .25s ease, box-shadow .25s ease, background .25s ease;
+    box-shadow: 0 12px 30px rgba(0,0,0,0.45);
+  }
+  .orb-btn:hover { transform: scale(1.025); border-color: var(--accent-border); }
+  .orb-btn:active { transform: scale(0.95); }
+  .orb-stage.connected .orb-btn {
+    border-color: var(--accent);
+    background: radial-gradient(circle at 35% 25%, var(--accent-soft), var(--surface));
+    box-shadow: 0 14px 36px var(--accent-glow);
+  }
+  .orb-btn svg { width: 38px; height: 38px; color: var(--text-2); transition: color .2s ease; }
+  .orb-stage.connected .orb-btn svg { color: var(--accent); }
+  .orb-label { font-size: 12px; font-weight: 700; letter-spacing: 0.04em; color: var(--text-2); }
+  .orb-stage.connected .orb-label { color: var(--accent); }
+  .orb-uptime { font-family: var(--mono); font-size: 11px; color: var(--text-3); }
+
+  .hero-title { font-size: 19px; font-weight: 700; letter-spacing: -0.02em; margin: 0 0 4px; }
+  .hero-meta { font-size: 12px; color: var(--text-2); margin-bottom: 12px; min-height: 18px; }
+
+  .metrics-pills {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px;
+  }
+  .metric-pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 6px 12px; border-radius: 99px;
+    background: var(--surface); border: 1px solid var(--border);
+    font-size: 12px; font-weight: 600; color: var(--text);
+    cursor: pointer; transition: border-color .15s ease, transform .12s ease;
+  }
+  .metric-pill:hover { border-color: var(--accent-border); }
+  .metric-pill:active { transform: scale(0.96); }
+  .metric-pill svg { width: 14px; height: 14px; color: var(--accent); }
+
+  /* Sparkline */
+  .spark-card { padding: 12px 14px; }
+  .spark-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; font-size: 11px; color: var(--text-2); }
+  .spark-svg { width: 100%; height: 48px; display: block; }
+
+  /* Segmented Control */
+  .seg-bar {
+    display: grid; grid-auto-flow: column; grid-auto-columns: 1fr;
+    background: var(--surface-2); border: 1px solid var(--border);
+    border-radius: 13px; padding: 3px; gap: 3px;
+  }
+  .seg-btn {
+    border: none; background: transparent; color: var(--text-2);
+    font-family: var(--font); font-size: 12px; font-weight: 600;
+    padding: 8px 8px; border-radius: 10px; cursor: pointer;
+    transition: all .16s ease; display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  }
+  .seg-btn.active {
+    background: var(--accent); color: var(--accent-fg);
+    box-shadow: 0 2px 10px var(--accent-glow);
+  }
+  .seg-btn:not(.active):hover { color: var(--text); }
+
+  /* List Rows & Switches */
+  .row-item {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 11px 4px; border-bottom: 1px solid var(--border);
+    cursor: pointer; transition: opacity .14s ease;
+  }
+  .row-item:last-child { border-bottom: none; padding-bottom: 2px; }
+  .row-item:first-child { padding-top: 2px; }
+  .row-item.static { cursor: default; }
+  .row-left { display: flex; align-items: center; gap: 11px; min-width: 0; }
+  .row-icon {
+    width: 34px; height: 34px; border-radius: 10px; flex-shrink: 0;
+    background: var(--accent-soft); border: 1px solid var(--accent-border);
+    color: var(--accent); display: flex; align-items: center; justify-content: center;
+  }
+  .row-icon svg { width: 17px; height: 17px; }
+  .row-text { min-width: 0; }
+  .row-label { font-size: 13.5px; font-weight: 600; color: var(--text); }
+  .row-sub { font-size: 11.5px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 260px; }
+  .row-right { display: flex; align-items: center; gap: 6px; color: var(--text-3); flex-shrink: 0; font-size: 12px; }
+
+  .switch {
+    position: relative; width: 44px; height: 26px; flex-shrink: 0;
+    display: inline-block; cursor: pointer;
+  }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider {
+    position: absolute; inset: 0; border-radius: 99px;
+    background: var(--surface-3); border: 1px solid var(--border-strong);
+    transition: background .2s ease, border-color .2s ease;
+  }
+  .slider::before {
+    content: ""; position: absolute; width: 20px; height: 20px;
+    left: 2px; top: 2px; border-radius: 50%; background: #FFFFFF;
+    transition: transform .2s cubic-bezier(.22,1,.36,1);
+    box-shadow: 0 2px 5px rgba(0,0,0,0.35);
+  }
+  .switch input:checked + .slider {
+    background: var(--accent); border-color: var(--accent);
+  }
+  .switch input:checked + .slider::before {
+    transform: translateX(18px);
+  }
+
+  /* Buttons & Inputs */
+  .btn {
+    border: 1px solid var(--border-strong); background: var(--surface-2); color: var(--text);
+    font-family: var(--font); font-size: 12.5px; font-weight: 600;
+    padding: 9px 14px; border-radius: 11px; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    transition: all .15s ease;
+  }
+  .btn:hover { border-color: var(--accent-border); }
+  .btn:active { transform: scale(0.96); }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .btn.primary {
+    background: var(--accent); border-color: var(--accent); color: var(--accent-fg);
+    box-shadow: 0 4px 16px var(--accent-glow);
+  }
+  .btn.soft {
+    background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent);
+  }
+  .btn.danger {
+    background: var(--err-soft); border-color: rgba(255,69,58,0.35); color: var(--err);
+  }
+  .btn.sm { padding: 6px 10px; font-size: 11.5px; border-radius: 9px; }
+  .btn.xs { padding: 4px 8px; font-size: 11px; border-radius: 8px; }
+  .btn svg { width: 15px; height: 15px; }
+
+  .input-row { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+  .inp, .textarea {
+    width: 100%; background: var(--surface-2); color: var(--text);
+    border: 1px solid var(--border); border-radius: 11px;
+    padding: 9px 12px; font-family: var(--font); font-size: 13px;
+    outline: none; transition: border-color .15s ease;
+  }
+  .inp:focus, .textarea:focus { border-color: var(--accent); }
+  .textarea { font-family: var(--mono); font-size: 12px; resize: vertical; min-height: 76px; }
+
+  /* Chips */
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 5px 10px; border-radius: 99px;
+    font-size: 11.5px; font-weight: 600;
+    background: var(--surface-2); border: 1px solid var(--border); color: var(--text);
+  }
+  .chip.action {
+    cursor: pointer; background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent);
+  }
+  .chip.action:hover { filter: brightness(1.08); }
+  .chip .x {
+    background: none; border: none; color: var(--text-3); cursor: pointer;
+    padding: 0 2px; font-size: 14px; line-height: 1;
+  }
+  .chip .x:hover { color: var(--err); }
+
+  /* Accordion */
+  .acc-item {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius-lg); margin-bottom: 10px; overflow: hidden;
+  }
+  .acc-head {
+    width: 100%; border: none; background: transparent; color: var(--text);
+    padding: 13px 15px; display: flex; align-items: center; justify-content: space-between;
+    cursor: pointer; font-family: var(--font); text-align: left;
+  }
+  .acc-body { display: none; padding: 2px 15px 15px; border-top: 1px solid var(--border); }
+  .acc-item.open .acc-body { display: block; }
+  .acc-chev { transition: transform .2s ease; color: var(--text-3); }
+  .acc-item.open .acc-chev { transform: rotate(180deg); color: var(--accent); }
+
+  /* Skin Swatches */
+  .swatches { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-top: 6px; }
+  .swatch {
+    border: 1.5px solid var(--border); background: var(--surface-2);
+    border-radius: 13px; padding: 9px 4px; cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; gap: 6px;
+    color: var(--text-2); font-size: 10.5px; font-weight: 600; transition: all .15s ease;
+  }
+  .swatch.active { border-color: var(--accent); background: var(--accent-soft); color: var(--text); }
+  .swatch-dot { width: 20px; height: 20px; border-radius: 50%; box-shadow: 0 0 10px rgba(0,0,0,0.3); }
+
+  /* Profiles */
+  .profile-card {
+    border: 1.5px solid var(--border); background: var(--surface);
+    border-radius: 16px; padding: 13px 14px; margin-bottom: 10px;
+    cursor: pointer; transition: all .16s ease;
+  }
+  .profile-card.active {
+    border-color: var(--accent); background: linear-gradient(135deg, var(--accent-soft), var(--surface));
+  }
+  .profile-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .profile-name { font-size: 14px; font-weight: 700; color: var(--text); }
+  .profile-sub { font-size: 12px; color: var(--text-2); margin-top: 3px; }
+  .profile-args {
+    margin-top: 7px; font-family: var(--mono); font-size: 11px; color: var(--text-3);
+    background: var(--surface-2); padding: 6px 8px; border-radius: 8px; word-break: break-all;
+  }
+  .radio-dot {
+    width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--border-strong);
+    flex-shrink: 0; position: relative;
+  }
+  .profile-card.active .radio-dot { border-color: var(--accent); }
+  .profile-card.active .radio-dot::after {
+    content: ""; position: absolute; inset: 3px; border-radius: 50%; background: var(--accent);
+  }
+
+  /* Diagnostics & Benchmarks */
+  .diag-list { margin-top: 10px; display: flex; flex-direction: column; gap: 7px; }
+  .diag-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 9px 11px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border);
+    font-size: 12.5px;
+  }
+  .badge {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 3px 8px; border-radius: 99px; font-size: 11px; font-weight: 700;
+    font-family: var(--mono);
+  }
+  .badge.ok { background: var(--ok-soft); color: var(--ok); }
+  .badge.err { background: var(--err-soft); color: var(--err); }
+  .badge.warn { background: var(--warn-soft); color: var(--warn); }
+  .badge.blue { background: var(--info-blue-soft); color: var(--info-blue); }
+  .badge.accent { background: var(--accent-soft); color: var(--accent); }
+  .badge.neutral { background: var(--surface-3); color: var(--text-2); }
+
+  /* Search Bar */
+  .search-wrap {
+    position: relative; margin: 10px 0;
+  }
+  .search-wrap svg {
+    position: absolute; left: 11px; top: 50%; transform: translateY(-50%);
+    width: 15px; height: 15px; color: var(--accent); pointer-events: none;
+  }
+  .search-wrap .inp { padding-left: 34px; padding-right: 32px; }
+  .search-clear {
+    position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
+    border: none; background: transparent; color: var(--text-3);
+    cursor: pointer; font-size: 16px; display: none;
+  }
+  .search-clear.show { display: block; }
+
+  /* Aesthetic OLED Logs & Live DNS */
+  .log-list { display: flex; flex-direction: column; gap: 7px; margin-top: 8px; }
+  .log-card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-left: 3px solid var(--text-3);
+    border-radius: 12px; padding: 9px 11px;
+  }
+  .log-card.lvl-err { border-left-color: var(--err); }
+  .log-card.lvl-warn { border-left-color: var(--warn); }
+  .log-card.lvl-ok { border-left-color: var(--ok); }
+  .log-card.lvl-net { border-left-color: var(--info-blue); }
+  .log-card.lvl-eng { border-left-color: var(--accent); }
+  .log-meta { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; gap: 8px; }
+  .log-ts { font-family: var(--mono); font-size: 10.5px; color: var(--text-3); }
+  .log-msg { font-size: 12.5px; color: var(--text); word-break: break-word; }
+
+  .dns-card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 12px; padding: 10px 12px;
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  .dns-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .dns-domain { font-family: var(--mono); font-size: 12.5px; font-weight: 600; color: var(--text); word-break: break-all; }
+  .dns-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+
+  .empty-state {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; padding: 38px 20px; color: var(--text-3);
+    background: var(--surface); border: 1px dashed var(--border);
+    border-radius: var(--radius-lg); margin-top: 8px;
+  }
+  .empty-state svg { width: 32px; height: 32px; color: var(--accent); opacity: 0.75; margin-bottom: 10px; }
+  .empty-title { font-size: 14px; font-weight: 600; color: var(--text-2); margin-bottom: 4px; }
+  .empty-sub { font-size: 12px; color: var(--text-3); max-width: 300px; }
+
+  /* Floating 4-Tab AMOLED Nav Bar */
+  .nav-dock {
+    position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%);
+    width: min(488px, calc(100vw - 24px));
+    background: var(--nav-bg);
+    backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+    border: 1px solid var(--border-strong);
+    border-radius: 22px; padding: 6px;
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
+    z-index: 40;
+  }
+  .nav-tab {
+    border: none; background: transparent; color: var(--text-2);
+    border-radius: 16px; padding: 8px 4px; cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; gap: 3px;
+    font-family: var(--font); font-size: 11px; font-weight: 600;
+    transition: all .16s ease;
+  }
+  .nav-tab svg { width: 19px; height: 19px; }
+  .nav-tab.active {
+    background: var(--accent-soft); color: var(--accent);
+  }
+  .nav-tab:not(.active):hover { color: var(--text); }
+
+  /* Modals */
+  .modal-bg {
+    position: fixed; inset: 0; background: var(--modal-backdrop);
+    display: none; align-items: flex-end; justify-content: center;
+    padding: 16px; z-index: 60; backdrop-filter: blur(6px);
+  }
+  .modal-bg.open { display: flex; animation: fadeIn .16s ease; }
+  .modal-sheet {
+    width: min(490px, 100%); max-height: 84vh; overflow-y: auto;
+    background: var(--surface); border: 1px solid var(--border-strong);
+    border-radius: 22px; padding: 18px;
+    box-shadow: 0 24px 60px rgba(0,0,0,0.65);
+  }
+  .modal-head {
+    display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px;
+  }
+  .modal-title { font-size: 16px; font-weight: 700; }
+  .qr-box {
+    background: #FFFFFF; padding: 16px; border-radius: 16px;
+    display: flex; align-items: center; justify-content: center; margin: 12px auto;
+    max-width: 260px;
+  }
+  .qr-box svg { width: 220px; height: 220px; display: block; }
+
+  /* Toast */
+  .toast {
+    position: fixed; top: 14px; left: 50%; transform: translateX(-50%) translateY(-16px);
+    background: var(--surface-3); color: var(--text);
+    border: 1px solid var(--accent-border); border-radius: 99px;
+    padding: 8px 16px; font-size: 12.5px; font-weight: 600;
+    opacity: 0; pointer-events: none; transition: all .2s ease; z-index: 90;
+    box-shadow: 0 10px 28px rgba(0,0,0,0.45);
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  .section-hdr {
+    font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em;
+    color: var(--text-3); margin: 14px 4px 8px;
+  }
+  .flex-between { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .filter-pills { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .pill-btn {
+    border: 1px solid var(--border); background: var(--surface); color: var(--text-2);
+    border-radius: 99px; padding: 5px 11px; font-size: 11.5px; font-weight: 600; cursor: pointer;
+  }
+  .pill-btn.active { background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent); }
+</style>
 </head>
 <body>
-  <div class="shell">
-    <div class="header">
-      <div class="brand">
-        <img src="/icon.png" alt="OpenDPI" />
-        <div>
-          <h1>OpenDPI</h1>
-          <p id="platformTag">Desktop • AMOLED DPI Bypass</p>
+<div class="app-shell">
+  <!-- Header -->
+  <header class="topbar">
+    <div class="brand">
+      <img class="brand-logo" src="/icon.png" alt="OpenDPI" onerror="this.style.display='none'" />
+      <div>
+        <div class="brand-title">
+          OpenDPI <span class="ver-pill">v1.0.0</span>
+        </div>
+        <div class="brand-sub" id="brandSub">Desktop • Direct Engine</div>
+      </div>
+    </div>
+    <div class="top-actions">
+      <button class="icon-btn" id="btnRefresh" title="Tazele" onclick="refreshEngine()" style="display:none">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+      </button>
+      <div class="status-pill" id="statusPill">
+        <span class="status-dot"></span>
+        <span id="statusPillText">KAPALI</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- TAB 1: BAĞLANTI -->
+  <section id="tab-home" class="view active">
+    <div class="hero-wrap">
+      <div class="orb-stage" id="orbStage">
+        <div class="orb-ring"></div>
+        <button class="orb-btn" id="btnPower" onclick="toggleEngine()">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/>
+          </svg>
+          <span class="orb-label" id="orbLabel">BAŞLAT</span>
+          <span class="orb-uptime" id="orbUptime">00:00</span>
+        </button>
+      </div>
+      <h1 class="hero-title" id="heroTitle">Koruma Kapalı</h1>
+      <div class="hero-meta" id="heroMeta">Tek dokunuşla sıfır hız kayıplı DPI & DoH açılır</div>
+      <div class="metrics-pills">
+        <button class="metric-pill" onclick="refreshEngine()" title="Pingi Yenile">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+          <span id="livePingLabel">-- ms • Direct Engine</span>
+        </button>
+        <div class="metric-pill" id="adBlockPill" style="display:none;cursor:default">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          <span id="adBlockCountLabel">0</span>
         </div>
       </div>
-      <div id="statusChip" class="chip">KAPALI</div>
     </div>
 
-    <!-- TAB 1: CONNECT -->
-    <div id="tab-home" class="tab-view" style="display:flex;flex-direction:column;gap:14px;">
-      <div class="orb-wrap">
-        <div id="orbBox" class="orb-box">
-          <div class="orb-aura"></div>
-          <button id="orbBtn" class="orb-btn" onclick="toggleVpn()">
-            <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
-              <path d="M12 2v10"/><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/>
-            </svg>
-            <span id="orbLabel" class="orb-label">BAŞLAT</span>
-          </button>
-        </div>
-        <div class="status-line">
-          <span id="uptimeText" style="color:var(--accent-text);"></span>
-          <span id="stateTitle">Başlatmak için dokun</span>
-        </div>
-        <div id="pingBadge" class="sub-line">Uzak VPN sunucusu yok • Yerel 1 ms C motoru</div>
+    <!-- Ping Sparkline -->
+    <div class="card spark-card" id="sparkCard" style="display:none">
+      <div class="spark-head">
+        <span data-i18n="sparkTitle">Canlı Gecikme Grafiği</span>
+        <span id="sparkStats" style="font-family:var(--mono)"></span>
       </div>
+      <svg class="spark-svg" id="sparkSvg" viewBox="0 0 320 48" preserveAspectRatio="none"></svg>
+    </div>
 
-      <div id="sparkCard" class="card hidden">
+    <!-- 1-Tap Quick Modes -->
+    <div class="card">
+      <div class="card-title-row">
         <div class="card-title">
-          <span>Canlı Ping Grafiği</span>
-          <span id="sparkRange" style="color:var(--accent-text);font-variant-numeric:tabular-nums;"></span>
-        </div>
-        <svg id="sparkSvg" class="spark" viewBox="0 0 360 42" preserveAspectRatio="none"></svg>
-      </div>
-
-      <div class="card">
-        <div class="card-title">Hızlı Kontrol</div>
-        <div class="row-col">
-          <span class="row-sub">DPI Profili</span>
-          <select id="profileSelect" onchange="savePatch({selectedProfileId: this.value})"></select>
-        </div>
-        <div class="row-col">
-          <span class="row-sub">Şifreli DNS (DoH)</span>
-          <select id="dnsSelect" onchange="savePatch({dnsProviderId: this.value})"></select>
-        </div>
-        <div class="divider"></div>
-        <div class="row">
-          <div class="row-col">
-            <span class="row-title">Sistem Proxy'sini Otomatik Ayarla</span>
-            <span class="row-sub">Tarayıcı ve uygulamaları 127.0.0.1:10808 üzerinden geçirir</span>
-          </div>
-          <div id="sysProxySwitch" class="switch" onclick="toggleBool('systemProxy')"></div>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+          <span data-i18n="quickModes">Hızlı Modlar</span>
         </div>
       </div>
-
-      <div class="card">
-        <div class="row">
-          <div class="row-col">
-            <span class="row-title">Erişim & Ping Testi</span>
-            <span class="row-sub">Discord, Roblox, Instagram, YouTube</span>
-          </div>
-          <button id="diagBtn" class="btn" onclick="runDiagnostics()">Test Et</button>
-        </div>
-        <div id="diagResults"></div>
+      <div class="seg-bar">
+        <button class="seg-btn" id="mode-STANDARD" onclick="applyScenario('STANDARD')" data-i18n="modeStd">Standart</button>
+        <button class="seg-btn" id="mode-GAMING" onclick="applyScenario('GAMING')" data-i18n="modeGame">Oyun</button>
+        <button class="seg-btn" id="mode-PRIVACY" onclick="applyScenario('PRIVACY')" data-i18n="modePriv">Reklamsız</button>
       </div>
     </div>
 
-    <!-- TAB 2: SETTINGS -->
-    <div id="tab-settings" class="tab-view hidden" style="display:flex;flex-direction:column;gap:14px;">
-      <div class="card">
-        <div class="card-title">AMOLED Renk Paleti</div>
-        <div class="skins" id="skinRow"></div>
+    <!-- Quick Control Hub -->
+    <div class="card">
+      <div class="row-item" onclick="openProfileModal()">
+        <div class="row-left">
+          <div class="row-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+          </div>
+          <div class="row-text">
+            <div class="row-label" data-i18n="activeProfile">DPI Profili</div>
+            <div class="row-sub" id="hubProfileName">Akıllı Otomatik</div>
+          </div>
+        </div>
+        <div class="row-right"><span>›</span></div>
       </div>
 
-      <div class="card">
-        <div class="card-title">Uygulama Açılınca Otomatik Başlat</div>
-        <div class="row">
-          <div class="row-col">
-            <span class="row-title">Akıllı Masaüstü Tetikleyici</span>
-            <span class="row-sub">Discord veya Roblox açılınca OpenDPI otomatik başlar</span>
+      <div class="row-item" onclick="openDnsModal()">
+        <div class="row-left">
+          <div class="row-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
           </div>
-          <div id="triggerSwitch" class="switch" onclick="toggleBool('appTriggerEnabled')"></div>
-        </div>
-        <div class="row">
-          <div class="row-col">
-            <span class="row-title">Kapanınca Durdur</span>
-            <span class="row-sub">Seçili uygulamalar kapanınca OpenDPI'ı kapat</span>
-          </div>
-          <div id="triggerAutoStopSwitch" class="switch" onclick="toggleBool('appTriggerAutoStop')"></div>
-        </div>
-        <div class="row-col">
-          <span class="row-sub">İzlenecek işlem adları (virgülle ayır)</span>
-          <div class="row">
-            <input id="triggerProcsInput" type="text" placeholder="discord, roblox, sober" />
-            <button class="btn ghost" onclick="saveTriggerProcs()">Kaydet</button>
+          <div class="row-text">
+            <div class="row-label" data-i18n="activeDns">Şifreli DNS (DoH)</div>
+            <div class="row-sub" id="hubDnsName">Cloudflare (1.1.1.1)</div>
           </div>
         </div>
+        <div class="row-right"><span>›</span></div>
       </div>
 
-      <div class="card">
-        <div class="card-title">Android ↔ PC Ayar Paylaşımı (JSON)</div>
-        <div class="row">
-          <button class="btn ghost" style="flex:1" onclick="exportJson()">JSON Kopyala</button>
-          <button class="btn ghost" style="flex:1" onclick="toggleImportBox()">JSON İçe Aktar</button>
+      <div class="row-item static">
+        <div class="row-left">
+          <div class="row-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+          </div>
+          <div class="row-text">
+            <div class="row-label" data-i18n="sysProxy">Sistem Proxy'sini Otomatik Ayarla</div>
+            <div class="row-sub" id="hubProxySub">Tarayıcı ve uygulamalar otomatik yönlenir</div>
+          </div>
         </div>
-        <div id="importBox" class="hidden" style="display:flex;flex-direction:column;gap:8px;">
-          <textarea id="importArea" rows="4" placeholder="OpenDPI JSON yapıştır..."></textarea>
-          <button class="btn" onclick="importJson()">Uygula</button>
+        <label class="switch">
+          <input type="checkbox" id="swSysProxy" onchange="patchSetting({systemProxy:this.checked})" />
+          <span class="slider"></span>
+        </label>
+      </div>
+    </div>
+
+    <!-- Collapsible Access & Ping Test -->
+    <div class="acc-item" id="accDiag">
+      <button class="acc-head" onclick="toggleAcc('accDiag')">
+        <div class="card-title">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+          <span data-i18n="diagTitle">Erişim & Ping Testi</span>
+        </div>
+        <span class="acc-chev">▾</span>
+      </button>
+      <div class="acc-body">
+        <div class="seg-bar" style="margin-top:8px">
+          <button class="seg-btn active" id="diagModeLive" onclick="setDiagMode('live')" data-i18n="diagLive">Canlı Test</button>
+          <button class="seg-btn" id="diagModeCompare" onclick="setDiagMode('compare')" data-i18n="diagCompare">Önce / Sonra</button>
+        </div>
+        <div class="input-row" id="diagCustomRow">
+          <input class="inp" id="inpCustomSite" placeholder="Özel site ekle (örn. x.com)" />
+          <button class="btn primary" id="btnRunDiag" onclick="runDiag()" data-i18n="runTest">Test Et</button>
+        </div>
+        <div id="diagCompareBar" style="display:none;margin-top:10px">
+          <button class="btn primary" style="width:100%" id="btnRunCompare" onclick="runCompare()" data-i18n="runCompare">Direkt vs OpenDPI Karşılaştır</button>
+        </div>
+        <div class="diag-list" id="diagResults"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 2: PROFİLLER -->
+  <section id="tab-profiles" class="view">
+    <div class="card">
+      <div class="card-title-row">
+        <div class="card-title">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M12 2v4"/><path d="M12 18v4"/><path d="m4.93 4.93 2.83 2.83"/><path d="m16.24 16.24 2.83 2.83"/><path d="M2 12h4"/><path d="M18 12h4"/><path d="m4.93 19.07 2.83-2.83"/><path d="m16.24 7.76 2.83-2.83"/></svg>
+          <span data-i18n="autoBenchTitle">Otomatik Ağ Testi</span>
+        </div>
+        <button class="btn soft sm" id="btnBenchProfiles" onclick="runProfileBenchmark()" data-i18n="findBest">En İyisini Bul</button>
+      </div>
+      <div class="card-sub" data-i18n="autoBenchSub">Tüm profilleri Discord, Roblox ve Cloudflare üzerinde canlı test edip en hızlısını sıralar.</div>
+      <div class="diag-list" id="profileBenchResults"></div>
+    </div>
+
+    <div class="section-hdr" data-i18n="profilesHdr">Seçilebilir DPI Profilleri</div>
+    <div id="profilesList"></div>
+
+    <!-- Custom Flag Builder -->
+    <div class="card" id="customBuilderCard">
+      <div class="card-title-row">
+        <div class="card-title">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+          <span data-i18n="customBuilderTitle">Özel Profil Parametre Oluşturucu</span>
+        </div>
+        <button class="btn xs" onclick="resetCustomArgs()" data-i18n="reset">Sıfırla</button>
+      </div>
+      <div class="card-sub" data-i18n="customBuilderSub">Tek tıkla ByeDPI / ciadpi parametreleri ekle. Direct UDP oyun trafiği etkilenmez.</div>
+      <div class="chips">
+        <button class="chip action" onclick="appendCustomArg('-s 1+s')">+ SNI</button>
+        <button class="chip action" onclick="appendCustomArg('-o 1')">+ OOB</button>
+        <button class="chip action" onclick="appendCustomArg('-r 1+s')">+ TLS Rec</button>
+        <button class="chip action" onclick="appendCustomArg('-d 1')">+ Disorder</button>
+        <button class="chip action" onclick="appendCustomArg('-f -1 -t 5 -n www.google.com')">+ Fake TTL</button>
+        <button class="chip action" onclick="appendCustomArg('-M h,d,r')">+ Host</button>
+        <button class="chip action" onclick="appendCustomArg('-A t,r,s')">+ Yedek</button>
+      </div>
+      <div style="margin-top:10px">
+        <textarea class="textarea" id="txtCustomArgs" placeholder="-s 1+s -o 1"></textarea>
+      </div>
+      <div class="flex-between" style="margin-top:10px">
+        <span class="card-sub" style="font-size:11px">ciadpi CLI flags</span>
+        <button class="btn primary sm" onclick="saveCustomArgs()" data-i18n="saveApply">Kaydet ve Uygula</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 3: AYARLAR -->
+  <section id="tab-settings" class="view">
+    <!-- 5 AMOLED Skins -->
+    <div class="card">
+      <div class="card-title-row">
+        <div class="card-title">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><circle cx="13.5" cy="6.5" r=".5"/><circle cx="17.5" cy="10.5" r=".5"/><circle cx="8.5" cy="7.5" r=".5"/><circle cx="6.5" cy="12.5" r=".5"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>
+          <span data-i18n="skinTitle">AMOLED Renk Teması</span>
+        </div>
+      </div>
+      <div class="swatches" id="skinSwatches"></div>
+    </div>
+
+    <div class="section-hdr" data-i18n="grpNet">Ağ ve Koruma</div>
+
+    <!-- Accordion: Encrypted DNS -->
+    <div class="acc-item open" id="accDns">
+      <button class="acc-head" onclick="toggleAcc('accDns')">
+        <div class="card-title">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          <span data-i18n="accDns">Şifreli DNS (DoH)</span>
+        </div>
+        <span class="acc-chev">▾</span>
+      </button>
+      <div class="acc-body">
+        <div class="row-item static">
+          <div class="row-text">
+            <div class="row-label" data-i18n="enableDoh">Yerel Şifreli DoH Sunucusu</div>
+            <div class="row-sub" data-i18n="enableDohSub">İSS DNS zehirlemesini sıfır yetkiyle aşar (110ms Failover)</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="swDoh" onchange="patchSetting({dohEnabled:this.checked})" />
+            <span class="slider"></span>
+          </label>
+        </div>
+        <div id="dnsProviderList" style="margin-top:8px;display:flex;flex-direction:column;gap:6px"></div>
+        <div class="input-row" id="customDohRow" style="display:none">
+          <input class="inp" id="inpCustomDoh" placeholder="https://dns.example.com/dns-query" />
+          <button class="btn soft sm" onclick="saveCustomDoh()" data-i18n="save">Kaydet</button>
+        </div>
+        <div style="margin-top:10px">
+          <button class="btn soft" style="width:100%" id="btnBenchDns" onclick="runDnsBenchmark()" data-i18n="findFastestDns">En Hızlı DNS'i Bul (Canlı Ölçüm)</button>
+          <div class="diag-list" id="dnsBenchResults"></div>
         </div>
       </div>
     </div>
 
-    <!-- TAB 3: LOGS -->
-    <div id="tab-logs" class="tab-view hidden" style="display:flex;flex-direction:column;gap:14px;">
-      <div class="card">
-        <div class="row">
-          <span class="row-title">Motor Günlüğü</span>
-          <button class="btn ghost" onclick="clearLogs()">Temizle</button>
+    <!-- Accordion: AdBlocker -->
+    <div class="acc-item" id="accAdBlock">
+      <button class="acc-head" onclick="toggleAcc('accAdBlock')">
+        <div class="card-title">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><line x1="9" y1="9" x2="15" y2="15"/><line x1="15" y1="9" x2="9" y2="15"/></svg>
+          <span data-i18n="accAdBlock">Reklam & İzleyici Engelleme</span>
         </div>
-        <div id="logsBox" class="logs"></div>
+        <span class="acc-chev">▾</span>
+      </button>
+      <div class="acc-body">
+        <div class="row-item static">
+          <div class="row-text">
+            <div class="row-label" data-i18n="adBlockLabel">Yerel DNS Koruması</div>
+            <div class="row-sub" data-i18n="adBlockSub">100+ reklam/izleyici alan adını &lt;0.1 ms'de engeller</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="swAdBlock" onchange="patchSetting({adBlockEnabled:this.checked})" />
+            <span class="slider"></span>
+          </label>
+        </div>
+        <div class="input-row">
+          <input class="inp" id="inpBlockDomain" placeholder="Engellenecek alan adı (örn. ads.example.com)" />
+          <button class="btn soft sm" onclick="addBlockedDomain()" data-i18n="add">Ekle</button>
+        </div>
+        <div class="chips" id="blockedChips"></div>
       </div>
     </div>
+
+    <!-- Accordion: Excluded Domains -->
+    <div class="acc-item" id="accExcluded">
+      <button class="acc-head" onclick="toggleAcc('accExcluded')">
+        <div class="card-title">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg>
+          <span data-i18n="accExcluded">Hariç Tutulan Siteler (DPI Muafiyeti)</span>
+        </div>
+        <span class="acc-chev">▾</span>
+      </button>
+      <div class="acc-body">
+        <div class="card-sub" style="margin-top:6px" data-i18n="excludedSub">Bu siteler DPI parçalamasına uğramadan doğrudan geçer (e-Devlet, TikTok, Instagram).</div>
+        <div class="input-row">
+          <input class="inp" id="inpExcludeDomain" placeholder="örn. turkiye.gov.tr" />
+          <button class="btn soft sm" onclick="addExcludedDomain()" data-i18n="add">Ekle</button>
+        </div>
+        <div class="chips" id="excludedChips"></div>
+      </div>
+    </div>
+
+    <!-- Accordion: App-Triggered Auto-Start -->
+    <div class="acc-item" id="accTrigger">
+      <button class="acc-head" onclick="toggleAcc('accTrigger')">
+        <div class="card-title">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><rect x="2" y="6" width="20" height="12" rx="2"/><line x1="6" y1="12" x2="10" y2="12"/><line x1="8" y1="10" x2="8" y2="14"/><line x1="15" y1="13" x2="15.01" y2="13"/><line x1="18" y1="11" x2="18.01" y2="11"/></svg>
+          <span data-i18n="accTrigger">Uygulama Açılınca Otomatik Başlat</span>
+        </div>
+        <span class="acc-chev">▾</span>
+      </button>
+      <div class="acc-body">
+        <div class="row-item static">
+          <div class="row-text">
+            <div class="row-label" data-i18n="triggerEnable">Akıllı Uygulama Tetikleyici</div>
+            <div class="row-sub" data-i18n="triggerEnableSub">Discord / Roblox açıldığında OpenDPI kendiliğinden başlar</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="swAppTrigger" onchange="patchSetting({appTriggerEnabled:this.checked})" />
+            <span class="slider"></span>
+          </label>
+        </div>
+        <div class="row-item static">
+          <div class="row-text">
+            <div class="row-label" data-i18n="triggerAutoStop">Uygulama Kapanınca Durdur</div>
+            <div class="row-sub" data-i18n="triggerAutoStopSub">Seçili uygulamalar kapanınca 8 sn sonra otomatik kapanır</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="swAppTriggerAutoStop" onchange="patchSetting({appTriggerAutoStop:this.checked})" />
+            <span class="slider"></span>
+          </label>
+        </div>
+        <div class="input-row">
+          <input class="inp" id="inpTriggerProc" placeholder="Süreç adı (örn. discord, roblox, sober)" />
+          <button class="btn soft sm" onclick="addTriggerProc()" data-i18n="add">Ekle</button>
+        </div>
+        <div class="chips" id="triggerChips"></div>
+      </div>
+    </div>
+
+    <!-- Accordion: Trusted Wi-Fi -->
+    <div class="acc-item" id="accWifi">
+      <button class="acc-head" onclick="toggleAcc('accWifi')">
+        <div class="card-title">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>
+          <span data-i18n="accWifi">Güvenilir Wi-Fi (Oto Duraklat)</span>
+        </div>
+        <span class="acc-chev">▾</span>
+      </button>
+      <div class="acc-body">
+        <div class="row-item static">
+          <div class="row-text">
+            <div class="row-label" data-i18n="wifiEnable">Güvenilir Ağlarda Duraklat</div>
+            <div class="row-sub" id="wifiCurrentSub">Mevcut Wi-Fi algılanıyor...</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="swTrustedWifi" onchange="patchSetting({trustedWifiEnabled:this.checked})" />
+            <span class="slider"></span>
+          </label>
+        </div>
+        <div style="margin-top:8px">
+          <button class="btn soft sm" style="width:100%" onclick="addCurrentWifi()" data-i18n="addCurWifi">+ Mevcut Wi-Fi Ağını Ekle</button>
+        </div>
+        <div class="input-row">
+          <input class="inp" id="inpWifiSsid" placeholder="Wi-Fi ağ adı (SSID)" />
+          <button class="btn soft sm" onclick="addManualWifi()" data-i18n="add">Ekle</button>
+        </div>
+        <div class="chips" id="wifiChips"></div>
+      </div>
+    </div>
+
+    <div class="section-hdr" data-i18n="grpApp">Uygulama ve Sistem</div>
+
+    <!-- Appearance & Language -->
+    <div class="card">
+      <div class="card-title-row">
+        <div class="card-title">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/></svg>
+          <span data-i18n="appearanceLang">Görünüm ve Dil</span>
+        </div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+        <div class="seg-bar">
+          <button class="seg-btn" id="theme-DARK" onclick="patchSetting({themeMode:'DARK'})">AMOLED</button>
+          <button class="seg-btn" id="theme-LIGHT" onclick="patchSetting({themeMode:'LIGHT'})" data-i18n="light">Açık</button>
+        </div>
+        <div class="seg-bar">
+          <button class="seg-btn" id="lang-TR" onclick="patchSetting({appLanguage:'TR'})">Türkçe</button>
+          <button class="seg-btn" id="lang-EN" onclick="patchSetting({appLanguage:'EN'})">English</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- System & Backup -->
+    <div class="card">
+      <div class="card-title-row">
+        <div class="card-title">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span data-i18n="sysBackup">Sistem & Yedekleme</span>
+        </div>
+      </div>
+
+      <div class="row-item static">
+        <div class="row-text">
+          <div class="row-label" data-i18n="bootAuto">Bilgisayar Açılışında Otomatik Başlat</div>
+          <div class="row-sub" data-i18n="bootAutoSub">Linux Autostart / Windows Başlangıç kaydı</div>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="swBootAuto" onchange="patchSetting({autoStartOnBoot:this.checked})" />
+          <span class="slider"></span>
+        </label>
+      </div>
+
+      <div class="row-item static">
+        <div class="row-text">
+          <div class="row-label" data-i18n="listenPort">Yerel Proxy Portu (SOCKS5 + HTTP)</div>
+          <div class="row-sub">127.0.0.1:&lt;port&gt;</div>
+        </div>
+        <div style="display:flex;gap:6px;align-items:center">
+          <input class="inp" id="inpPort" type="number" min="1024" max="65535" style="width:88px;padding:6px 8px;text-align:center;font-family:var(--mono)" />
+          <button class="btn soft xs" onclick="savePort()" data-i18n="save">Kaydet</button>
+        </div>
+      </div>
+
+      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:12px">
+        <button class="btn soft sm" onclick="openQrModal()" data-i18n="btnQr">QR Göster</button>
+        <button class="btn sm" onclick="exportConfig()" data-i18n="btnExport">Dışa Aktar</button>
+        <button class="btn sm" onclick="openImportModal()" data-i18n="btnImport">İçe Aktar</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 4: GÜNLÜK & CANLI DNS -->
+  <section id="tab-logs" class="view">
+    <div class="seg-bar">
+      <button class="seg-btn active" id="logSub-engine" onclick="setLogSubTab('engine')" data-i18n="tabEngineLog">Motor Günlüğü</button>
+      <button class="seg-btn" id="logSub-dns" onclick="setLogSubTab('dns')" data-i18n="tabLiveDns">Canlı DNS</button>
+    </div>
+
+    <div class="search-wrap">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+      <input class="inp" id="inpLogSearch" placeholder="Günlük veya alan adı ara..." oninput="onLogSearch()" />
+      <button class="search-clear" id="btnClearSearch" onclick="clearLogSearch()">×</button>
+    </div>
+
+    <!-- Sub: Engine Logs -->
+    <div id="sub-engine">
+      <div class="flex-between" style="margin-bottom:8px">
+        <div class="filter-pills">
+          <button class="pill-btn active" id="flt-ALL" onclick="setLogFilter('ALL')" data-i18n="fltAll">Tümü</button>
+          <button class="pill-btn" id="flt-WARN" onclick="setLogFilter('WARN')" data-i18n="fltWarn">Uyarı</button>
+          <button class="pill-btn" id="flt-ERROR" onclick="setLogFilter('ERROR')" data-i18n="fltErr">Hata</button>
+        </div>
+        <button class="btn xs" onclick="clearLogs()" data-i18n="clear">Temizle</button>
+      </div>
+      <div id="logsContainer"></div>
+    </div>
+
+    <!-- Sub: Live DNS -->
+    <div id="sub-dns" style="display:none">
+      <div class="flex-between" style="margin-bottom:8px">
+        <span class="card-sub" id="dnsCountLabel">0 sorgu</span>
+        <button class="btn xs" onclick="clearDns()" data-i18n="clear">Temizle</button>
+      </div>
+      <div id="dnsContainer"></div>
+    </div>
+  </section>
+</div>
+
+<!-- Floating 4-Tab Nav Dock -->
+<nav class="nav-dock">
+  <button class="nav-tab active" id="nav-home" onclick="switchTab('home')">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+    <span data-i18n="navHome">Bağlantı</span>
+  </button>
+  <button class="nav-tab" id="nav-profiles" onclick="switchTab('profiles')">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+    <span data-i18n="navProfiles">Profiller</span>
+  </button>
+  <button class="nav-tab" id="nav-settings" onclick="switchTab('settings')">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+    <span data-i18n="navSettings">Ayarlar</span>
+  </button>
+  <button class="nav-tab" id="nav-logs" onclick="switchTab('logs')">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+    <span data-i18n="navLogs">Günlük</span>
+  </button>
+</nav>
+
+<!-- Generic Modal Sheet -->
+<div class="modal-bg" id="modalBg" onclick="if(event.target===this)closeModal()">
+  <div class="modal-sheet">
+    <div class="modal-head">
+      <div class="modal-title" id="modalTitle"></div>
+      <button class="icon-btn" onclick="closeModal()">✕</button>
+    </div>
+    <div id="modalContent"></div>
   </div>
+</div>
 
-  <div class="tabbar">
-    <button class="tab active" onclick="switchTab('home', this)">Bağlantı</button>
-    <button class="tab" onclick="switchTab('settings', this)">Ayarlar</button>
-    <button class="tab" onclick="switchTab('logs', this)">Günlük</button>
-  </div>
-  <div id="toast" class="toast"></div>
+<div class="toast" id="toast"></div>
 
-  <script>
-    const SKINS = {
-      EMERALD:  { solid: '#30D158', text: '#4AE06D', bg: '#0A2E14' },
-      COBALT:   { solid: '#0A84FF', text: '#4DA3FF', bg: '#082240' },
-      VIOLET:   { solid: '#BF5AF2', text: '#D48BFF', bg: '#2B113B' },
-      AMBER:    { solid: '#FF9F0A', text: '#FFB84D', bg: '#332005' },
-      TITANIUM: { solid: '#E5E5EA', text: '#F5F5F7', bg: '#1C1C20' },
-    };
-    let state = null;
-    let busy = false;
+<script>
+const SKINS = [
+  { id: "EMERALD", name: "Emerald", color: "#30D158" },
+  { id: "ELECTRIC_BLUE", name: "Blue", color: "#0A84FF" },
+  { id: "HYPER_VIOLET", name: "Violet", color: "#BF5AF2" },
+  { id: "SOLAR_AMBER", name: "Amber", color: "#FF9F0A" },
+  { id: "CRIMSON_PULSE", name: "Crimson", color: "#FF375F" },
+];
 
-    function toast(msg) {
-      const el = document.getElementById('toast');
-      el.textContent = msg;
-      el.classList.add('show');
-      setTimeout(() => el.classList.remove('show'), 2200);
+const I18N = {
+  TR: {
+    navHome: "Bağlantı", navProfiles: "Profiller", navSettings: "Ayarlar", navLogs: "Günlük",
+    statusOn: "AKTİF", statusOff: "KAPALI",
+    orbStart: "BAŞLAT", orbStop: "DURDUR",
+    heroOn: "Özgür Bağlantı Aktif", heroOff: "Koruma Kapalı",
+    heroOffSub: "Tek dokunuşla sıfır hız kayıplı DPI & DoH açılır",
+    sparkTitle: "Canlı Gecikme Grafiği",
+    quickModes: "Hızlı Modlar", modeStd: "Standart", modeGame: "Oyun", modePriv: "Reklamsız",
+    activeProfile: "DPI Profili", activeDns: "Şifreli DNS (DoH)",
+    sysProxy: "Sistem Proxy'sini Otomatik Ayarla",
+    diagTitle: "Erişim & Ping Testi", diagLive: "Canlı Test", diagCompare: "Önce / Sonra",
+    runTest: "Test Et", testing: "Ölçülüyor...", runCompare: "Direkt vs OpenDPI Karşılaştır",
+    autoBenchTitle: "Otomatik Ağ Testi", findBest: "En İyisini Bul",
+    autoBenchSub: "Tüm profilleri Discord, Roblox ve Cloudflare üzerinde canlı test edip en hızlısını sıralar.",
+    profilesHdr: "Seçilebilir DPI Profilleri",
+    customBuilderTitle: "Özel Profil Parametre Oluşturucu",
+    customBuilderSub: "Tek tıkla ByeDPI / ciadpi parametreleri ekle. Direct UDP oyun trafiği etkilenmez.",
+    reset: "Sıfırla", saveApply: "Kaydet ve Uygula", save: "Kaydet", add: "Ekle", apply: "Uygula",
+    skinTitle: "AMOLED Renk Teması", grpNet: "Ağ ve Koruma", grpApp: "Uygulama ve Sistem",
+    accDns: "Şifreli DNS (DoH)", enableDoh: "Yerel Şifreli DoH Sunucusu",
+    enableDohSub: "İSS DNS zehirlemesini sıfır yetkiyle aşar (110ms Failover)",
+    findFastestDns: "En Hızlı DNS'i Bul (Canlı Ölçüm)",
+    accAdBlock: "Reklam & İzleyici Engelleme", adBlockLabel: "Yerel DNS Koruması",
+    adBlockSub: "100+ reklam/izleyici alan adını <0.1 ms'de engeller",
+    accExcluded: "Hariç Tutulan Siteler (DPI Muafiyeti)",
+    excludedSub: "Bu siteler DPI parçalamasına uğramadan doğrudan geçer (e-Devlet, TikTok, Instagram).",
+    accTrigger: "Uygulama Açılınca Otomatik Başlat",
+    triggerEnable: "Akıllı Uygulama Tetikleyici",
+    triggerEnableSub: "Discord / Roblox açıldığında OpenDPI kendiliğinden başlar",
+    triggerAutoStop: "Uygulama Kapanınca Durdur",
+    triggerAutoStopSub: "Seçili uygulamalar kapanınca 8 sn sonra otomatik kapanır",
+    accWifi: "Güvenilir Wi-Fi (Oto Duraklat)", wifiEnable: "Güvenilir Ağlarda Duraklat",
+    addCurWifi: "+ Mevcut Wi-Fi Ağını Ekle",
+    appearanceLang: "Görünüm ve Dil", light: "Açık",
+    sysBackup: "Sistem & Yedekleme", bootAuto: "Bilgisayar Açılışında Otomatik Başlat",
+    bootAutoSub: "Linux Autostart / Windows Başlangıç kaydı",
+    listenPort: "Yerel Proxy Portu (SOCKS5 + HTTP)",
+    btnQr: "QR Göster", btnExport: "Dışa Aktar", btnImport: "İçe Aktar",
+    tabEngineLog: "Motor Günlüğü", tabLiveDns: "Canlı DNS",
+    fltAll: "Tümü", fltWarn: "Uyarı", fltErr: "Hata", clear: "Temizle",
+    emptyLogTitle: "Henüz kayıt yok", emptyLogSub: "OpenDPI başlatıldığında motor olayları burada renkli kartlar halinde görünür.",
+    emptyDnsTitle: "Henüz DNS sorgusu yok", emptyDnsSub: "Şifreli DoH aktifken geçen tüm alan adları burada canlı izlenir.",
+    exempt: "Muaf", block: "Engelle", blockedAds: "reklam engellendi",
+    direct: "Direkt", reachable: "AÇIK", blocked: "ENGEL",
+    qrTitle: "Android ile QR Senkronizasyon",
+    qrDesc: "Android OpenDPI uygulamasında Ayarlar → İçe Aktar ekranından bu QR kodu okutarak tüm ayarları aktarabilirsiniz.",
+    importTitle: "Android / OpenDPI JSON İçe Aktar",
+    importBtn: "Ayarları Uygula", copyJson: "JSON Kopyala",
+    searchPlaceholder: "Günlük veya alan adı ara...",
+  },
+  EN: {
+    navHome: "Connect", navProfiles: "Profiles", navSettings: "Settings", navLogs: "Logs",
+    statusOn: "ACTIVE", statusOff: "OFF",
+    orbStart: "START", orbStop: "STOP",
+    heroOn: "Unrestricted Access Active", heroOff: "Protection Off",
+    heroOffSub: "One tap enables zero-speed-loss DPI & encrypted DoH",
+    sparkTitle: "Live Latency Graph",
+    quickModes: "Quick Modes", modeStd: "Standard", modeGame: "Gaming", modePriv: "Ad-Free",
+    activeProfile: "DPI Profile", activeDns: "Encrypted DNS (DoH)",
+    sysProxy: "Auto-Configure System Proxy",
+    diagTitle: "Access & Ping Diagnostics", diagLive: "Live Test", diagCompare: "Before / After",
+    runTest: "Run Test", testing: "Probing...", runCompare: "Compare Direct vs OpenDPI",
+    autoBenchTitle: "Auto Network Benchmark", findBest: "Find Fastest",
+    autoBenchSub: "Tests all curated profiles live against Discord, Roblox & Cloudflare and ranks them.",
+    profilesHdr: "Curated DPI Profiles",
+    customBuilderTitle: "Custom Profile Flag Builder",
+    customBuilderSub: "Tap chips to append ByeDPI / ciadpi flags. Direct UDP game traffic stays untouched.",
+    reset: "Reset", saveApply: "Save & Apply", save: "Save", add: "Add", apply: "Apply",
+    skinTitle: "AMOLED Accent Skin", grpNet: "Network & Protection", grpApp: "App & System",
+    accDns: "Encrypted DNS (DoH)", enableDoh: "Local Encrypted DoH Server",
+    enableDohSub: "Defeats ISP DNS poisoning with zero root/admin (110ms Failover)",
+    findFastestDns: "Find Fastest DNS (Live Benchmark)",
+    accAdBlock: "Ad & Tracker Blocker", adBlockLabel: "Local DNS Protection",
+    adBlockSub: "Blocks 100+ ad/tracker domains locally in <0.1 ms",
+    accExcluded: "Excluded Domains (DPI Bypass)",
+    excludedSub: "These domains pass directly without DPI fragmentation (banking, TikTok, Instagram).",
+    accTrigger: "App-Triggered Auto-Start",
+    triggerEnable: "Smart App Trigger",
+    triggerEnableSub: "Starts OpenDPI automatically when Discord / Roblox launches",
+    triggerAutoStop: "Auto-Stop When Apps Exit",
+    triggerAutoStopSub: "Stops automatically 8s after watched apps close",
+    accWifi: "Trusted Wi-Fi (Auto-Pause)", wifiEnable: "Auto-Pause on Trusted Wi-Fi",
+    addCurWifi: "+ Add Current Wi-Fi",
+    appearanceLang: "Appearance & Language", light: "Light",
+    sysBackup: "System & Backup", bootAuto: "Auto-Start on System Boot",
+    bootAutoSub: "Linux Autostart / Windows Startup Registry",
+    listenPort: "Local Proxy Port (SOCKS5 + HTTP)",
+    btnQr: "Show QR", btnExport: "Export", btnImport: "Import",
+    tabEngineLog: "Engine Logs", tabLiveDns: "Live DNS",
+    fltAll: "All", fltWarn: "Warn", fltErr: "Error", clear: "Clear",
+    emptyLogTitle: "No logs yet", emptyLogSub: "Start OpenDPI to inspect real-time engine events here.",
+    emptyDnsTitle: "No DNS queries yet", emptyDnsSub: "All encrypted DoH lookups and blocked ads appear live here.",
+    exempt: "Exempt", block: "Block", blockedAds: "ads blocked",
+    direct: "Direct", reachable: "OPEN", blocked: "BLOCKED",
+    qrTitle: "Android Offline QR Sync",
+    qrDesc: "Scan this QR code from OpenDPI Android (Settings → Import) to sync your profile, DNS & exclusions.",
+    importTitle: "Import Android / OpenDPI JSON",
+    importBtn: "Apply Config", copyJson: "Copy JSON",
+    searchPlaceholder: "Search logs or domains...",
+  }
+};
+
+let STATE = null;
+let ACTIVE_TAB = "home";
+let LOG_SUB = "engine";
+let LOG_FILTER = "ALL";
+let DIAG_MODE = "live";
+let CUSTOM_ARGS_DIRTY = false;
+let CUSTOM_DOH_DIRTY = false;
+let PORT_DIRTY = false;
+
+function t(k) {
+  const lang = (STATE && STATE.settings && STATE.settings.appLanguage) || "TR";
+  return (I18N[lang] && I18N[lang][k]) || I18N.TR[k] || k;
+}
+
+function showToast(msg) {
+  const el = document.getElementById("toast");
+  el.textContent = msg;
+  el.classList.add("show");
+  clearTimeout(window._toastTimer);
+  window._toastTimer = setTimeout(() => el.classList.remove("show"), 2600);
+}
+
+async function api(path, method = "GET", body = null) {
+  const opts = { method, headers: {} };
+  if (body !== null) {
+    opts.headers["Content-Type"] = "application/json";
+    opts.body = JSON.stringify(body);
+  }
+  const res = await fetch(path, opts);
+  const data = await res.json();
+  if (!res.ok && data.error) throw new Error(data.error);
+  return data;
+}
+
+function fmtUptime(sec) {
+  const m = Math.floor(sec / 60), s = sec % 60;
+  const h = Math.floor(m / 60);
+  if (h > 0) return `${String(h).padStart(2,"0")}:${String(m%60).padStart(2,"0")}:${String(s).padStart(2,"0")}`;
+  return `${String(m).padStart(2,"0")}:${String(s).padStart(2,"0")}`;
+}
+
+function escHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function switchTab(name) {
+  ACTIVE_TAB = name;
+  document.querySelectorAll(".view").forEach(v => v.classList.remove("active"));
+  document.querySelectorAll(".nav-tab").forEach(b => b.classList.remove("active"));
+  document.getElementById("tab-" + name).classList.add("active");
+  document.getElementById("nav-" + name).classList.add("active");
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    if (document.getElementById("modalBg").classList.contains("open")) {
+      closeModal();
+    } else if (ACTIVE_TAB !== "home") {
+      switchTab("home");
     }
+  }
+  if (!["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName)) {
+    if (e.key === "1") switchTab("home");
+    if (e.key === "2") switchTab("profiles");
+    if (e.key === "3") switchTab("settings");
+    if (e.key === "4") switchTab("logs");
+  }
+});
 
-    function applySkin(name) {
-      const s = SKINS[name] || SKINS.EMERALD;
-      const r = document.documentElement.style;
-      r.setProperty('--accent', s.solid);
-      r.setProperty('--accent-text', s.text);
-      r.setProperty('--accent-bg', s.bg);
-    }
+function toggleAcc(id) {
+  document.getElementById(id).classList.toggle("open");
+}
 
-    function switchTab(name, btn) {
-      document.querySelectorAll('.tab-view').forEach(v => v.classList.add('hidden'));
-      document.getElementById('tab-' + name).classList.remove('hidden');
-      document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
-      btn.classList.add('active');
-    }
+function applyI18n() {
+  document.querySelectorAll("[data-i18n]").forEach(el => {
+    el.textContent = t(el.getAttribute("data-i18n"));
+  });
+  document.getElementById("inpLogSearch").placeholder = t("searchPlaceholder");
+}
 
-    function fmtUptime(s) {
-      const h = String(Math.floor(s / 3600)).padStart(2, '0');
-      const m = String(Math.floor((s % 3600) / 60)).padStart(2, '0');
-      const sec = String(s % 60).padStart(2, '0');
-      return `${h}:${m}:${sec}`;
-    }
+function renderSparkline(history) {
+  const card = document.getElementById("sparkCard");
+  const svg = document.getElementById("sparkSvg");
+  const stats = document.getElementById("sparkStats");
+  if (!history || history.length < 2) {
+    card.style.display = "none";
+    return;
+  }
+  card.style.display = "block";
+  const min = Math.min(...history), max = Math.max(...history), last = history[history.length - 1];
+  stats.textContent = `min ${min}ms • ${last}ms • max ${max}ms`;
+  const w = 320, h = 48, pad = 5;
+  const span = Math.max(10, max - min);
+  const pts = history.map((v, i) => {
+    const x = (i / (history.length - 1)) * w;
+    const y = h - pad - ((v - min) / span) * (h - pad * 2);
+    return [x.toFixed(1), y.toFixed(1)];
+  });
+  const line = pts.map(p => p.join(",")).join(" ");
+  const area = `0,${h} ${line} ${w},${h}`;
+  svg.innerHTML = `
+    <defs>
+      <linearGradient id="spGrad" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="var(--accent)" stop-opacity="0.32"/>
+        <stop offset="100%" stop-color="var(--accent)" stop-opacity="0.0"/>
+      </linearGradient>
+    </defs>
+    <polygon points="${area}" fill="url(#spGrad)" />
+    <polyline points="${line}" fill="none" stroke="var(--accent)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+  `;
+}
 
-    function renderSparkline(pts) {
-      const card = document.getElementById('sparkCard');
-      if (!state.connected || !pts || pts.length < 2) {
-        card.classList.add('hidden');
-        return;
-      }
-      card.classList.remove('hidden');
-      const min = Math.min(...pts), max = Math.max(...pts);
-      const span = Math.max(4, max - min);
-      document.getElementById('sparkRange').textContent = `${min}–${max} ms`;
-      const w = 360, h = 42, pad = 4;
-      const coords = pts.map((v, i) => {
-        const x = (i / (pts.length - 1)) * w;
-        const y = pad + (h - pad * 2) * (1 - (v - min) / span);
-        return [x.toFixed(1), y.toFixed(1)];
-      });
-      const line = coords.map((c, i) => (i === 0 ? `M${c[0]},${c[1]}` : `L${c[0]},${c[1]}`)).join(' ');
-      const area = `${line} L${w},${h} L0,${h} Z`;
-      const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
-      document.getElementById('sparkSvg').innerHTML = `
-        <defs><linearGradient id="sg" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="${accent}" stop-opacity="0.28"/>
-          <stop offset="100%" stop-color="${accent}" stop-opacity="0"/>
-        </linearGradient></defs>
-        <path d="${area}" fill="url(#sg)"/>
-        <path d="${line}" fill="none" stroke="${accent}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-      `;
-    }
+function classifyLog(entry) {
+  const lvl = (entry.level || "INFO").toUpperCase();
+  const msg = (entry.message || "").toLowerCase();
+  if (lvl === "ERROR" || msg.includes("hata") || msg.includes("bulunamadı")) return { cls: "lvl-err", bdg: "err", label: "HATA" };
+  if (lvl === "WARN" || msg.includes("kurtarma") || msg.includes("uyarı")) return { cls: "lvl-warn", bdg: "warn", label: "UYARI" };
+  if (msg.includes("aktif!") || msg.includes("tamamlandı") || msg.includes("hazır") || msg.includes("uygulandı")) return { cls: "lvl-ok", bdg: "ok", label: "OK" };
+  if (msg.includes("wi-fi") || msg.includes("proxy") || msg.includes("doh") || msg.includes("dns")) return { cls: "lvl-net", bdg: "blue", label: "AĞ" };
+  if (msg.includes("ciadpi") || msg.includes("opendpi") || msg.includes("tetikleyici")) return { cls: "lvl-eng", bdg: "accent", label: "MOTOR" };
+  return { cls: "", bdg: "neutral", label: "BİLGİ" };
+}
 
-    function render(data) {
-      state = data;
-      const s = data.settings;
-      applySkin(s.accentSkin);
-      document.getElementById('platformTag').textContent = `${data.platform} • AMOLED DPI Bypass v${data.version}`;
+function renderLogs() {
+  if (!STATE) return;
+  const q = (document.getElementById("inpLogSearch").value || "").trim().toLowerCase();
+  const logs = [...(STATE.logs || [])].reverse().filter(item => {
+    if (LOG_FILTER === "WARN" && item.level !== "WARN") return false;
+    if (LOG_FILTER === "ERROR" && item.level !== "ERROR") return false;
+    if (q && !(item.message || "").toLowerCase().includes(q) && !(item.timestamp || "").includes(q)) return false;
+    return true;
+  });
+  const box = document.getElementById("logsContainer");
+  if (!logs.length) {
+    box.innerHTML = `<div class="empty-state">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+      <div class="empty-title">${escHtml(t("emptyLogTitle"))}</div>
+      <div class="empty-sub">${escHtml(t("emptyLogSub"))}</div>
+    </div>`;
+    return;
+  }
+  box.innerHTML = `<div class="log-list">${logs.map(item => {
+    const c = classifyLog(item);
+    return `<div class="log-card ${c.cls}">
+      <div class="log-meta">
+        <span class="badge ${c.bdg}">${c.label}</span>
+        <span class="log-ts">${escHtml(item.timestamp)}</span>
+      </div>
+      <div class="log-msg">${escHtml(item.message)}</div>
+    </div>`;
+  }).join("")}</div>`;
+}
 
-      const chip = document.getElementById('statusChip');
-      chip.textContent = data.connected ? (data.livePingMs ? `AKTİF • ${data.livePingMs} ms` : 'AKTİF') : 'KAPALI';
-      chip.className = 'chip' + (data.connected ? ' on' : '');
+function renderLiveDns() {
+  if (!STATE) return;
+  const q = (document.getElementById("inpLogSearch").value || "").trim().toLowerCase();
+  const all = [...(STATE.dnsQueries || [])].reverse();
+  const list = all.filter(item => !q || (item.domain || "").toLowerCase().includes(q) || (item.outcome || "").toLowerCase().includes(q));
+  document.getElementById("dnsCountLabel").textContent = `${list.length} / ${all.length}`;
+  const box = document.getElementById("dnsContainer");
+  if (!list.length) {
+    box.innerHTML = `<div class="empty-state">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+      <div class="empty-title">${escHtml(t("emptyDnsTitle"))}</div>
+      <div class="empty-sub">${escHtml(t("emptyDnsSub"))}</div>
+    </div>`;
+    return;
+  }
+  box.innerHTML = `<div class="log-list">${list.map(d => {
+    const out = d.outcome || "DOH";
+    const bdg = out === "BLOCKED" ? "err" : (out === "CACHE" ? "ok" : (out === "FAIL" ? "warn" : "accent"));
+    const safeDom = escHtml(d.domain);
+    return `<div class="dns-card">
+      <div class="dns-top">
+        <span class="dns-domain">${safeDom}</span>
+        <span class="badge ${bdg}">${escHtml(out)} • ${d.latencyMs}ms</span>
+      </div>
+      <div class="dns-foot">
+        <span class="log-ts">${escHtml(d.timestamp)}</span>
+        <div style="display:flex;gap:6px">
+          <button class="btn xs" onclick="quickExclude('${safeDom}')">${escHtml(t("exempt"))}</button>
+          <button class="btn danger xs" onclick="quickBlock('${safeDom}')">${escHtml(t("block"))}</button>
+        </div>
+      </div>
+    </div>`;
+  }).join("")}</div>`;
+}
 
-      const orbBox = document.getElementById('orbBox');
-      orbBox.className = 'orb-box' + (data.connected ? ' on' : '');
-      document.getElementById('orbLabel').textContent = data.connected ? 'KAPAT' : 'BAŞLAT';
-      document.getElementById('uptimeText').textContent = data.connected ? fmtUptime(data.uptimeSec) : '';
-      document.getElementById('stateTitle').textContent = data.connected ? 'Özgür Erişim Aktif' : 'Başlatmak için dokun';
-      document.getElementById('pingBadge').textContent = data.connected
-        ? `127.0.0.1:${s.listenPort} • ${data.systemProxyActive ? 'Sistem Proxy Aktif' : 'Manuel Proxy'}`
-        : 'Uzak VPN sunucusu yok • Yerel 1 ms C motoru';
+function renderState(s) {
+  STATE = s;
+  const st = s.settings;
+  document.documentElement.setAttribute("data-theme", st.themeMode || "DARK");
+  document.documentElement.setAttribute("data-skin", st.accentSkin || "EMERALD");
+  applyI18n();
 
-      renderSparkline(data.pingHistory);
+  // Header
+  const plat = s.platform || "Desktop";
+  const wifiPart = s.currentWifiSsid ? ` • Wi-Fi: ${s.currentWifiSsid}` : "";
+  document.getElementById("brandSub").textContent = `${plat}${wifiPart}`;
+  const pill = document.getElementById("statusPill");
+  pill.classList.toggle("active", !!s.connected);
+  document.getElementById("statusPillText").textContent = s.connected ? t("statusOn") : t("statusOff");
+  document.getElementById("btnRefresh").style.display = s.connected ? "inline-flex" : "none";
 
-      const pSel = document.getElementById('profileSelect');
-      if (pSel.options.length === 0) {
-        data.profiles.forEach(p => {
-          const o = document.createElement('option');
-          o.value = p.id; o.textContent = p.name;
-          pSel.appendChild(o);
-        });
-      }
-      pSel.value = s.selectedProfileId;
+  // Hero Orb
+  document.getElementById("orbStage").classList.toggle("connected", !!s.connected);
+  document.getElementById("orbLabel").textContent = s.connected ? t("orbStop") : t("orbStart");
+  document.getElementById("orbUptime").textContent = fmtUptime(s.uptimeSec || 0);
+  document.getElementById("heroTitle").textContent = s.connected ? t("heroOn") : t("heroOff");
+  if (s.connected) {
+    const dohPart = s.activeDohPort > 0 ? ` • DoH :${s.activeDohPort}` : "";
+    const proxyPart = s.systemProxyActive ? " • SysProxy" : "";
+    document.getElementById("heroMeta").textContent = `127.0.0.1:${s.activeSocksPort}${dohPart}${proxyPart}`;
+  } else {
+    document.getElementById("heroMeta").textContent = t("heroOffSub");
+  }
 
-      const dSel = document.getElementById('dnsSelect');
-      if (dSel.options.length === 0) {
-        data.dnsProviders.forEach(d => {
-          const o = document.createElement('option');
-          o.value = d.id; o.textContent = d.name;
-          dSel.appendChild(o);
-        });
-      }
-      dSel.value = s.dnsProviderId;
+  document.getElementById("livePingLabel").textContent =
+    s.livePingMs ? `${s.livePingMs} ms • Direct Engine` : `-- ms • Direct Engine`;
 
-      document.getElementById('sysProxySwitch').className = 'switch' + (s.systemProxy ? ' on' : '');
-      document.getElementById('triggerSwitch').className = 'switch' + (s.appTriggerEnabled ? ' on' : '');
-      document.getElementById('triggerAutoStopSwitch').className = 'switch' + (s.appTriggerAutoStop ? ' on' : '');
+  const adPill = document.getElementById("adBlockPill");
+  if (st.adBlockEnabled) {
+    adPill.style.display = "inline-flex";
+    document.getElementById("adBlockCountLabel").textContent = `${s.blockedAdsCount || 0} ${t("blockedAds")}`;
+  } else {
+    adPill.style.display = "none";
+  }
 
-      const procInput = document.getElementById('triggerProcsInput');
-      if (document.activeElement !== procInput) {
-        procInput.value = (s.appTriggerProcesses || []).join(', ');
-      }
+  renderSparkline(s.pingHistory);
 
-      const skinRow = document.getElementById('skinRow');
-      skinRow.innerHTML = '';
-      Object.entries(SKINS).forEach(([key, val]) => {
-        const dot = document.createElement('div');
-        dot.className = 'skin-dot' + (s.accentSkin === key ? ' active' : '');
-        dot.style.background = val.solid;
-        dot.title = key;
-        dot.onclick = () => savePatch({ accentSkin: key });
-        skinRow.appendChild(dot);
-      });
+  // Quick Modes active highlight
+  let activeMode = "STANDARD";
+  if (st.adBlockEnabled) activeMode = "PRIVACY";
+  else if (st.selectedProfileId === "gaming_low_ping") activeMode = "GAMING";
+  ["STANDARD", "GAMING", "PRIVACY"].forEach(m => {
+    document.getElementById("mode-" + m).classList.toggle("active", m === activeMode);
+  });
 
-      const logsBox = document.getElementById('logsBox');
-      logsBox.innerHTML = [...data.logs].reverse().map(l =>
-        `<div class="log-${l.level}">[${l.timestamp}] [${l.level}] ${l.message}</div>`
-      ).join('') || '<div style="color:var(--text-3)">Henüz kayıt yok.</div>';
-    }
+  // Hub
+  const curProf = (s.profiles || []).find(p => p.id === st.selectedProfileId) || s.profiles[0];
+  const curDns = (s.dnsProviders || []).find(d => d.id === st.dnsProviderId) || s.dnsProviders[0];
+  document.getElementById("hubProfileName").textContent = curProf ? curProf.name : st.selectedProfileId;
+  document.getElementById("hubDnsName").textContent = st.dohEnabled ? (curDns ? curDns.name : st.dnsProviderId) : "Sistem DNS (DoH Kapalı)";
+  document.getElementById("swSysProxy").checked = !!st.systemProxy;
 
-    async function fetchState() {
-      try {
-        const r = await fetch('/api/state');
-        render(await r.json());
-      } catch {}
-    }
+  // Tab 2: Profiles
+  const plist = document.getElementById("profilesList");
+  plist.innerHTML = (s.profiles || []).map(p => {
+    const active = p.id === st.selectedProfileId;
+    const shownArgs = p.isCustom ? st.customProfileArgs : p.args;
+    return `<div class="profile-card ${active ? "active" : ""}" onclick="selectProfile('${p.id}')">
+      <div class="profile-head">
+        <div>
+          <div class="profile-name">${escHtml(p.name)}</div>
+          <div class="profile-sub">${escHtml(p.subtitle)}</div>
+        </div>
+        <div class="radio-dot"></div>
+      </div>
+      <div class="profile-args">${escHtml(shownArgs)}</div>
+    </div>`;
+  }).join("");
 
-    async function toggleVpn() {
-      if (busy || !state) return;
-      busy = true;
-      const endpoint = state.connected ? '/api/stop' : '/api/start';
-      const r = await fetch(endpoint, { method: 'POST' });
-      const data = await r.json();
-      if (data.error) toast('Hata: ' + data.error);
-      render(data);
-      busy = false;
-    }
+  if (!CUSTOM_ARGS_DIRTY) {
+    document.getElementById("txtCustomArgs").value = st.customProfileArgs || "-s 1+s -o 1";
+  }
 
-    async function savePatch(patch) {
-      const r = await fetch('/api/settings', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(patch),
-      });
-      render(await r.json());
-    }
+  // Tab 3: Skins
+  document.getElementById("skinSwatches").innerHTML = SKINS.map(sk => `
+    <button class="swatch ${st.accentSkin === sk.id ? "active" : ""}" onclick="patchSetting({accentSkin:'${sk.id}'})">
+      <span class="swatch-dot" style="background:${sk.color}"></span>
+      <span>${sk.name}</span>
+    </button>
+  `).join("");
 
-    function toggleBool(key) {
-      if (!state) return;
-      savePatch({ [key]: !state.settings[key] });
-    }
+  // DNS Settings
+  document.getElementById("swDoh").checked = !!st.dohEnabled;
+  document.getElementById("dnsProviderList").innerHTML = (s.dnsProviders || []).map(d => {
+    const sel = st.dnsProviderId === d.id;
+    return `<div class="diag-row" style="cursor:pointer;border-color:${sel ? 'var(--accent)' : 'var(--border)'};background:${sel ? 'var(--accent-soft)' : 'var(--surface-2)'}" onclick="patchSetting({dnsProviderId:'${d.id}',dohEnabled:true})">
+      <div>
+        <div style="font-weight:600;font-size:13px">${escHtml(d.name)}</div>
+        <div style="font-size:11px;color:var(--text-2)">${escHtml(d.description)}</div>
+      </div>
+      <span class="badge ${sel ? 'accent' : 'neutral'}">${sel ? '✓' : 'Seç'}</span>
+    </div>`;
+  }).join("");
+  document.getElementById("customDohRow").style.display = st.dnsProviderId === "custom" ? "flex" : "none";
+  if (!CUSTOM_DOH_DIRTY) document.getElementById("inpCustomDoh").value = st.customDohUrl || "";
 
-    function saveTriggerProcs() {
-      const raw = document.getElementById('triggerProcsInput').value;
-      const list = raw.split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
-      savePatch({ appTriggerProcesses: list });
-      toast('Tetikleyici uygulamalar kaydedildi.');
-    }
+  // AdBlock & Excluded & Trigger & Wi-Fi
+  document.getElementById("swAdBlock").checked = !!st.adBlockEnabled;
+  document.getElementById("blockedChips").innerHTML = (st.customBlockedDomains || []).map(d =>
+    `<span class="chip">${escHtml(d)}<button class="x" onclick="removeBlockedDomain('${escHtml(d)}')">×</button></span>`
+  ).join("");
 
-    async function runDiagnostics() {
-      const btn = document.getElementById('diagBtn');
-      const box = document.getElementById('diagResults');
-      btn.disabled = true; btn.textContent = 'Ölçülüyor...';
-      box.innerHTML = '<div style="font-size:12px;color:var(--text-2);padding-top:6px;">Hedefler test ediliyor...</div>';
-      try {
-        const r = await fetch('/api/diagnostics', { method: 'POST' });
-        const { results } = await r.json();
-        box.innerHTML = results.map(x => `
-          <div class="diag-row">
-            <span>${x.name}</span>
-            <span class="${x.reachable ? 'ok' : 'bad'}">${x.reachable ? x.latencyMs + ' ms' : 'Engelli'}</span>
-          </div>
-        `).join('');
-      } finally {
-        btn.disabled = false; btn.textContent = 'Test Et';
-      }
-    }
+  document.getElementById("excludedChips").innerHTML = (st.excludedDomains || []).map(d =>
+    `<span class="chip">${escHtml(d)}<button class="x" onclick="removeExcludedDomain('${escHtml(d)}')">×</button></span>`
+  ).join("");
 
-    async function exportJson() {
-      const r = await fetch('/api/export');
-      const { json } = await r.json();
-      await navigator.clipboard.writeText(json);
-      toast('Android uyumlu JSON panoya kopyalandı.');
-    }
+  document.getElementById("swAppTrigger").checked = !!st.appTriggerEnabled;
+  document.getElementById("swAppTriggerAutoStop").checked = !!st.appTriggerAutoStop;
+  document.getElementById("triggerChips").innerHTML = (st.appTriggerProcesses || []).map(p =>
+    `<span class="chip">${escHtml(p)}<button class="x" onclick="removeTriggerProc('${escHtml(p)}')">×</button></span>`
+  ).join("");
 
-    function toggleImportBox() {
-      document.getElementById('importBox').classList.toggle('hidden');
-    }
+  document.getElementById("swTrustedWifi").checked = !!st.trustedWifiEnabled;
+  document.getElementById("wifiCurrentSub").textContent = s.currentWifiSsid
+    ? `Bağlı Wi-Fi: ${s.currentWifiSsid}`
+    : "Wi-Fi SSID algılanmadı (Ethernet veya bağlı değil)";
+  document.getElementById("wifiChips").innerHTML = (st.trustedWifiSsids || []).map(w =>
+    `<span class="chip">${escHtml(w)}<button class="x" onclick="removeWifi('${escHtml(w)}')">×</button></span>`
+  ).join("");
 
-    async function importJson() {
-      const text = document.getElementById('importArea').value.trim();
-      if (!text) return;
-      const r = await fetch('/api/import', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ json: text }),
-      });
-      const data = await r.json();
-      if (data.error) toast('Hata: ' + data.error);
-      else {
-        render(data);
-        toggleImportBox();
-        toast('Ayarlar içe aktarıldı.');
-      }
-    }
+  // Appearance, Lang, Boot, Port
+  document.getElementById("theme-DARK").classList.toggle("active", (st.themeMode || "DARK") === "DARK");
+  document.getElementById("theme-LIGHT").classList.toggle("active", st.themeMode === "LIGHT");
+  document.getElementById("lang-TR").classList.toggle("active", (st.appLanguage || "TR") === "TR");
+  document.getElementById("lang-EN").classList.toggle("active", st.appLanguage === "EN");
+  document.getElementById("swBootAuto").checked = !!st.autoStartOnBoot;
+  if (!PORT_DIRTY) document.getElementById("inpPort").value = st.listenPort || 10808;
 
-    async function clearLogs() {
-      const r = await fetch('/api/clear-logs', { method: 'POST' });
-      render(await r.json());
-    }
+  // Tab 4
+  renderLogs();
+  renderLiveDns();
+}
 
-    fetchState();
-    setInterval(fetchState, 1500);
-  </script>
+async function pollState() {
+  try {
+    const s = await api("/api/state");
+    renderState(s);
+  } catch (e) {}
+}
+
+async function toggleEngine() {
+  const btn = document.getElementById("btnPower");
+  btn.disabled = true;
+  try {
+    const res = await api(STATE && STATE.connected ? "/api/stop" : "/api/start", "POST");
+    if (res.error) showToast(res.error);
+    renderState(res);
+  } catch (e) { showToast(e.message); }
+  finally { btn.disabled = false; }
+}
+
+async function refreshEngine() {
+  if (!STATE || !STATE.connected) return;
+  try {
+    const res = await api("/api/refresh", "POST");
+    renderState(res);
+    showToast(res.livePingMs ? `Tazelendi • ${res.livePingMs} ms` : "Bağlantı tazelendi");
+  } catch (e) { showToast(e.message); }
+}
+
+async function applyScenario(mode) {
+  try {
+    const res = await api("/api/scenario", "POST", { mode });
+    renderState(res);
+    showToast(mode === "GAMING" ? "Oyun Modu aktif" : mode === "PRIVACY" ? "Reklamsız mod aktif" : "Standart mod aktif");
+  } catch (e) { showToast(e.message); }
+}
+
+async function patchSetting(patch) {
+  try {
+    const res = await api("/api/settings", "POST", patch);
+    renderState(res);
+  } catch (e) { showToast(e.message); }
+}
+
+async function selectProfile(id) {
+  await patchSetting({ selectedProfileId: id });
+  showToast("Profil güncellendi");
+}
+
+function appendCustomArg(flag) {
+  const ta = document.getElementById("txtCustomArgs");
+  CUSTOM_ARGS_DIRTY = true;
+  const cur = ta.value.trim();
+  ta.value = cur ? `${cur} ${flag}` : flag;
+}
+function resetCustomArgs() {
+  const ta = document.getElementById("txtCustomArgs");
+  CUSTOM_ARGS_DIRTY = true;
+  ta.value = "-s 1+s -o 1";
+}
+async function saveCustomArgs() {
+  const val = document.getElementById("txtCustomArgs").value.trim() || "-s 1+s -o 1";
+  CUSTOM_ARGS_DIRTY = false;
+  await patchSetting({ selectedProfileId: "custom", customProfileArgs: val });
+  showToast("Özel profil kaydedildi");
+}
+
+async function saveCustomDoh() {
+  const val = document.getElementById("inpCustomDoh").value.trim();
+  CUSTOM_DOH_DIRTY = false;
+  await patchSetting({ dnsProviderId: "custom", customDohUrl: val, dohEnabled: true });
+  showToast("Özel DoH kaydedildi");
+}
+
+async function savePort() {
+  const p = parseInt(document.getElementById("inpPort").value, 10);
+  if (!p || p < 1024 || p > 65535) return showToast("Geçerli port girin (1024-65535)");
+  PORT_DIRTY = false;
+  await patchSetting({ listenPort: p });
+  showToast(`Port ${p} olarak ayarlandı`);
+}
+
+// Domain & Trigger & Wi-Fi mutations
+async function addBlockedDomain() {
+  const inp = document.getElementById("inpBlockDomain");
+  if (!inp.value.trim()) return;
+  try {
+    const res = await api("/api/block-domain", "POST", { domain: inp.value.trim() });
+    if (res.error) return showToast(res.error);
+    inp.value = ""; renderState(res); showToast("Alan adı engellendi");
+  } catch (e) { showToast(e.message); }
+}
+async function removeBlockedDomain(domain) {
+  renderState(await api("/api/unblock-domain", "POST", { domain }));
+}
+async function quickBlock(domain) {
+  renderState(await api("/api/block-domain", "POST", { domain }));
+  showToast(`${domain} engellendi`);
+}
+
+async function addExcludedDomain() {
+  const inp = document.getElementById("inpExcludeDomain");
+  if (!inp.value.trim()) return;
+  try {
+    const res = await api("/api/exclude-domain", "POST", { domain: inp.value.trim() });
+    if (res.error) return showToast(res.error);
+    inp.value = ""; renderState(res); showToast("Hariç tutulanlara eklendi");
+  } catch (e) { showToast(e.message); }
+}
+async function removeExcludedDomain(domain) {
+  renderState(await api("/api/unexclude-domain", "POST", { domain }));
+}
+async function quickExclude(domain) {
+  renderState(await api("/api/exclude-domain", "POST", { domain }));
+  showToast(`${domain} DPI muafiyetine eklendi`);
+}
+
+async function addTriggerProc() {
+  const inp = document.getElementById("inpTriggerProc");
+  const name = inp.value.trim().toLowerCase();
+  if (!name) return;
+  const cur = new Set((STATE?.settings?.appTriggerProcesses) || []);
+  cur.add(name);
+  inp.value = "";
+  await patchSetting({ appTriggerProcesses: Array.from(cur).sort() });
+  showToast(`'${name}' eklendi`);
+}
+async function removeTriggerProc(name) {
+  const cur = ((STATE?.settings?.appTriggerProcesses) || []).filter(x => x !== name);
+  await patchSetting({ appTriggerProcesses: cur });
+}
+
+async function addCurrentWifi() {
+  const res = await api("/api/trusted-wifi/add-current", "POST");
+  if (res.error) showToast(res.error); else showToast("Mevcut Wi-Fi eklendi");
+  renderState(res);
+}
+async function addManualWifi() {
+  const inp = document.getElementById("inpWifiSsid");
+  if (!inp.value.trim()) return;
+  const res = await api("/api/trusted-wifi/add", "POST", { ssid: inp.value.trim() });
+  if (res.error) return showToast(res.error);
+  inp.value = ""; renderState(res); showToast("Wi-Fi eklendi");
+}
+async function removeWifi(ssid) {
+  renderState(await api("/api/trusted-wifi/remove", "POST", { ssid }));
+}
+
+// Diagnostics & Before/After
+function setDiagMode(mode) {
+  DIAG_MODE = mode;
+  document.getElementById("diagModeLive").classList.toggle("active", mode === "live");
+  document.getElementById("diagModeCompare").classList.toggle("active", mode === "compare");
+  document.getElementById("diagCustomRow").style.display = mode === "live" ? "flex" : "none";
+  document.getElementById("diagCompareBar").style.display = mode === "compare" ? "block" : "none";
+  document.getElementById("diagResults").innerHTML = "";
+}
+
+async function runDiag() {
+  const btn = document.getElementById("btnRunDiag");
+  const box = document.getElementById("diagResults");
+  btn.disabled = true; btn.textContent = t("testing");
+  box.innerHTML = "";
+  try {
+    const customSite = document.getElementById("inpCustomSite").value.trim();
+    const { results } = await api("/api/diagnostics", "POST", { customSite });
+    box.innerHTML = (results || []).map(r => `
+      <div class="diag-row">
+        <span style="font-weight:600">${escHtml(r.name)}</span>
+        <span class="badge ${r.reachable ? 'ok' : 'err'}">
+          ${r.reachable ? `${t("reachable")} • ${r.latencyMs} ms` : t("blocked")}
+        </span>
+      </div>
+    `).join("");
+  } catch (e) { showToast(e.message); }
+  finally { btn.disabled = false; btn.textContent = t("runTest"); }
+}
+
+async function runCompare() {
+  const btn = document.getElementById("btnRunCompare");
+  const box = document.getElementById("diagResults");
+  btn.disabled = true; btn.textContent = t("testing");
+  box.innerHTML = "";
+  try {
+    const { results } = await api("/api/compare", "POST");
+    box.innerHTML = (results || []).map(r => `
+      <div class="diag-row">
+        <span style="font-weight:600">${escHtml(r.name)}</span>
+        <div style="display:flex;gap:6px;align-items:center">
+          <span class="badge ${r.directReachable ? 'neutral' : 'err'}">${t("direct")}: ${r.directReachable ? r.directLatencyMs + 'ms' : t("blocked')}</span>
+          <span style="color:var(--text-3)">→</span>
+          <span class="badge ${r.bypassReachable ? 'ok' : 'err'}">OpenDPI: ${r.bypassReachable ? r.bypassLatencyMs + 'ms' : t("blocked")}</span>
+        </div>
+      </div>
+    `).join("");
+  } catch (e) { showToast(e.message); }
+  finally { btn.disabled = false; btn.textContent = t("runCompare"); }
+}
+
+// Benchmarks
+async function runProfileBenchmark() {
+  const btn = document.getElementById("btnBenchProfiles");
+  const box = document.getElementById("profileBenchResults");
+  btn.disabled = true; btn.textContent = t("testing");
+  box.innerHTML = "";
+  try {
+    const { results } = await api("/api/benchmark-profiles", "POST");
+    box.innerHTML = (results || []).map((r, idx) => `
+      <div class="diag-row">
+        <div>
+          <div style="font-weight:600">${idx === 0 ? "★ " : ""}${escHtml(r.profileName)}</div>
+          <div style="font-size:11px;color:var(--text-2)">${r.passedCount}/${r.totalCount} erişim • ort. ${r.averageLatencyMs || '--'} ms</div>
+        </div>
+        <button class="btn soft xs" onclick="selectProfile('${r.profileId}')">${escHtml(t("apply"))}</button>
+      </div>
+    `).join("");
+  } catch (e) { showToast(e.message); }
+  finally { btn.disabled = false; btn.textContent = t("findBest"); }
+}
+
+async function runDnsBenchmark() {
+  const btn = document.getElementById("btnBenchDns");
+  const box = document.getElementById("dnsBenchResults");
+  btn.disabled = true; btn.textContent = t("testing");
+  box.innerHTML = "";
+  try {
+    const { results } = await api("/api/benchmark-dns", "POST");
+    box.innerHTML = (results || []).map((r, idx) => `
+      <div class="diag-row">
+        <div>
+          <div style="font-weight:600">${idx === 0 && r.reachable ? "⚡ " : ""}${escHtml(r.providerName)}</div>
+          <div style="font-size:11px;color:var(--text-2)">${r.reachable ? `${r.latencyMs} ms` : t("blocked")}</div>
+        </div>
+        ${r.reachable ? `<button class="btn soft xs" onclick="patchSetting({dnsProviderId:'${r.providerId}',dohEnabled:true});showToast('DNS seçildi')">${escHtml(t("apply"))}</button>` : `<span class="badge err">FAIL</span>`}
+      </div>
+    `).join("");
+  } catch (e) { showToast(e.message); }
+  finally { btn.disabled = false; btn.textContent = t("findFastestDns"); }
+}
+
+// Logs & Live DNS Controls
+function setLogSubTab(sub) {
+  LOG_SUB = sub;
+  document.getElementById("logSub-engine").classList.toggle("active", sub === "engine");
+  document.getElementById("logSub-dns").classList.toggle("active", sub === "dns");
+  document.getElementById("sub-engine").style.display = sub === "engine" ? "block" : "none";
+  document.getElementById("sub-dns").style.display = sub === "dns" ? "block" : "none";
+}
+function setLogFilter(f) {
+  LOG_FILTER = f;
+  ["ALL", "WARN", "ERROR"].forEach(k => document.getElementById("flt-" + k).classList.toggle("active", k === f));
+  renderLogs();
+}
+function onLogSearch() {
+  const v = document.getElementById("inpLogSearch").value;
+  document.getElementById("btnClearSearch").classList.toggle("show", v.length > 0);
+  renderLogs();
+  renderLiveDns();
+}
+function clearLogSearch() {
+  document.getElementById("inpLogSearch").value = "";
+  onLogSearch();
+}
+async function clearLogs() { renderState(await api("/api/clear-logs", "POST")); }
+async function clearDns() { renderState(await api("/api/clear-dns", "POST")); }
+
+// Modals
+function openModal(title, html) {
+  document.getElementById("modalTitle").textContent = title;
+  document.getElementById("modalContent").innerHTML = html;
+  document.getElementById("modalBg").classList.add("open");
+}
+function closeModal() {
+  document.getElementById("modalBg").classList.remove("open");
+}
+
+function openProfileModal() {
+  if (!STATE) return;
+  const html = (STATE.profiles || []).map(p => {
+    const sel = p.id === STATE.settings.selectedProfileId;
+    return `<div class="profile-card ${sel ? 'active' : ''}" onclick="selectProfile('${p.id}');closeModal()">
+      <div class="profile-head">
+        <div>
+          <div class="profile-name">${escHtml(p.name)}</div>
+          <div class="profile-sub">${escHtml(p.subtitle)}</div>
+        </div>
+        <div class="radio-dot"></div>
+      </div>
+    </div>`;
+  }).join("");
+  openModal(t("activeProfile"), html);
+}
+
+function openDnsModal() {
+  if (!STATE) return;
+  const html = (STATE.dnsProviders || []).map(d => {
+    const sel = STATE.settings.dnsProviderId === d.id && STATE.settings.dohEnabled;
+    return `<div class="profile-card ${sel ? 'active' : ''}" onclick="patchSetting({dnsProviderId:'${d.id}',dohEnabled:true});closeModal();showToast('DNS güncellendi')">
+      <div class="profile-head">
+        <div>
+          <div class="profile-name">${escHtml(d.name)}</div>
+          <div class="profile-sub">${escHtml(d.description)}</div>
+        </div>
+        <div class="radio-dot"></div>
+      </div>
+    </div>`;
+  }).join("");
+  openModal(t("activeDns"), html);
+}
+
+async function openQrModal() {
+  try {
+    const { svg, json } = await api("/api/qr");
+    const qrHtml = svg
+      ? `<div class="qr-box">${svg}</div>`
+      : `<div class="card-sub" style="text-align:center;padding:12px">QR SVG üretilemedi; aşağıdaki JSON'u kopyalayabilirsiniz.</div>`;
+    openModal(t("qrTitle"), `
+      <div class="card-sub">${escHtml(t("qrDesc"))}</div>
+      ${qrHtml}
+      <textarea class="textarea" readonly style="min-height:84px">${escHtml(json)}</textarea>
+      <button class="btn primary" style="width:100%;margin-top:10px" onclick="navigator.clipboard.writeText(${JSON.stringify(json)});showToast('Kopyalandı')">${escHtml(t("copyJson"))}</button>
+    `);
+  } catch (e) { showToast(e.message); }
+}
+
+async function exportConfig() {
+  try {
+    const { json } = await api("/api/export");
+    const blob = new Blob([json], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "opendpi-config.json";
+    a.click();
+    if (navigator.clipboard) navigator.clipboard.writeText(json).catch(() => {});
+    showToast("opendpi-config.json indirildi ve kopyalandı");
+  } catch (e) { showToast(e.message); }
+}
+
+function openImportModal() {
+  openModal(t("importTitle"), `
+    <textarea class="textarea" id="txtImportJson" placeholder='{"format":"opendpi-config-v1",...}' style="min-height:130px"></textarea>
+    <button class="btn primary" style="width:100%;margin-top:10px" onclick="doImportJson()">${escHtml(t("importBtn"))}</button>
+  `);
+}
+
+async function doImportJson() {
+  const raw = document.getElementById("txtImportJson").value.trim();
+  if (!raw) return;
+  try {
+    const res = await api("/api/import", "POST", { json: raw });
+    renderState(res);
+    closeModal();
+    showToast("Yapılandırma içe aktarıldı");
+  } catch (e) { showToast("İçe aktarma hatası: " + e.message); }
+}
+
+// Track dirty fields so 2s polling doesn't overwrite user typing
+document.getElementById("txtCustomArgs").addEventListener("input", () => { CUSTOM_ARGS_DIRTY = true; });
+document.getElementById("inpCustomDoh").addEventListener("input", () => { CUSTOM_DOH_DIRTY = true; });
+document.getElementById("inpPort").addEventListener("input", () => { PORT_DIRTY = true; });
+
+pollState();
+setInterval(pollState, 2000);
+</script>
 </body>
 </html>

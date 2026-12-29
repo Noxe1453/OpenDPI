@@ -1,15 +1,19 @@
 #!/usr/bin/env python3
 """
-OpenDPI Desktop (Linux & Windows) — Local Zero-Speed-Loss DPI Bypass Companion
-Uses the exact same native C ByeDPI (ciadpi) engine & 5 curated profiles as OpenDPI Android,
-with true #000000 AMOLED UI, live ping sparkline, 7ms DoH diagnostics, automatic system proxy,
-desktop app auto-trigger (Discord/Roblox), and Android JSON config sync.
+OpenDPI Desktop v1.0.0 (Linux & Windows)
+Full 1-to-1 desktop port of OpenDPI Android:
+- Native C ByeDPI (ciadpi) DPI bypass engine with OPENDPI_DOH_PORT encrypted DNS hook
+- Local RFC 8484 DoH Server (7 ms Istanbul Cloudflare, 110 ms Hedged Dual-Race, 4096 SWR cache)
+- Zero-Latency Local DNS AdBlocker (<0.1 ms NXDOMAIN) + Live DNS Query Monitor
+- Curated 5 DPI Profiles + Custom Flag Builder + Auto-Profile Benchmark + DNS Benchmark
+- Live Access Test + Before/After Direct vs OpenDPI Comparison
+- Cross-platform System Proxy (GNOME/KDE/WinINet), Boot Auto-Start, App Auto-Trigger,
+  Trusted Wi-Fi Auto-Pause, Offline QR & Android-Compatible JSON Config Sync
 """
 
 from __future__ import annotations
 
 import atexit
-import base64
 import json
 import os
 import platform
@@ -17,27 +21,44 @@ import shlex
 import shutil
 import signal
 import socket
-import ssl
 import subprocess
 import sys
 import tempfile
 import threading
 import time
-import urllib.request
 import webbrowser
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 BASE_DIR = Path(__file__).resolve().parent
+if str(BASE_DIR) not in sys.path:
+    sys.path.insert(0, str(BASE_DIR))
+
+from doh_server import (
+    DEFAULT_AD_DOMAINS,
+    DNS_PROVIDERS,
+    DnsAdBlocker,
+    LocalDohServer,
+    benchmark_dns_providers,
+    normalize_domain,
+)
+from os_integration import (
+    IS_LINUX,
+    IS_WINDOWS,
+    SystemProxyManager,
+    generate_qr_svg,
+    get_current_wifi_ssid,
+    get_running_processes_blob,
+    set_os_autostart,
+)
+
 UI_DIR = BASE_DIR / "ui"
 ASSETS_DIR = BASE_DIR / "assets"
 BIN_DIR = BASE_DIR / "bin"
-
-IS_WINDOWS = platform.system() == "Windows"
-IS_LINUX = platform.system() == "Linux"
 
 CONFIG_DIR = (
     Path(os.environ.get("APPDATA", Path.home())) / "OpenDPI"
@@ -80,27 +101,6 @@ PROFILES = [
     },
 ]
 
-DNS_PROVIDERS = [
-    {
-        "id": "cloudflare",
-        "name": "Cloudflare (1.1.1.1) • En Hızlı / İstanbul",
-        "dohUrl": "https://1.1.1.1/dns-query",
-        "ip": "1.1.1.1",
-    },
-    {
-        "id": "google",
-        "name": "Google DNS (8.8.8.8)",
-        "dohUrl": "https://8.8.8.8/resolve",
-        "ip": "8.8.8.8",
-    },
-    {
-        "id": "quad9",
-        "name": "Quad9 (9.9.9.9)",
-        "dohUrl": "https://9.9.9.9/dns-query",
-        "ip": "9.9.9.9",
-    },
-]
-
 DEFAULT_EXCLUDED_DOMAINS = [
     "turkiye.gov.tr",
     "giris.turkiye.gov.tr",
@@ -119,14 +119,23 @@ DEFAULT_EXCLUDED_DOMAINS = [
 DEFAULT_SETTINGS: dict[str, Any] = {
     "selectedProfileId": "smart_auto",
     "customProfileArgs": "-s 1+s -o 1",
+    "dohEnabled": True,
     "dnsProviderId": "cloudflare",
-    "accentSkin": "EMERALD",
+    "customDohUrl": "",
+    "adBlockEnabled": False,
+    "customBlockedDomains": [],
+    "excludedDomains": list(DEFAULT_EXCLUDED_DOMAINS),
     "listenPort": 10808,
     "systemProxy": True,
-    "excludedDomains": list(DEFAULT_EXCLUDED_DOMAINS),
+    "autoStartOnBoot": False,
     "appTriggerEnabled": False,
     "appTriggerAutoStop": False,
-    "appTriggerProcesses": ["discord", "vesktop", "roblox", "sober"],
+    "appTriggerProcesses": ["discord", "vesktop", "roblox", "robloxplayerbeta", "sober"],
+    "trustedWifiEnabled": False,
+    "trustedWifiSsids": [],
+    "themeMode": "DARK",
+    "accentSkin": "EMERALD",
+    "appLanguage": "TR",
 }
 
 
@@ -147,129 +156,68 @@ def save_settings(settings: dict[str, Any]) -> None:
     CONFIG_FILE.write_text(json.dumps(settings, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
-def find_ciadpi_binary() -> Path | None:
+def find_ciadpi_binary() -> Optional[Path]:
+    exe_name = "ciadpi.exe" if IS_WINDOWS else "ciadpi"
     candidates = [
-        BIN_DIR / ("ciadpi.exe" if IS_WINDOWS else "ciadpi"),
-        Path(shutil.which("ciadpi") or ""),
+        BIN_DIR / exe_name,
+        BASE_DIR / exe_name,
     ]
+    which = shutil.which("ciadpi")
+    if which:
+        candidates.append(Path(which))
     for p in candidates:
-        if p and p.is_file():
+        if p.is_file():
             return p
     return None
 
 
-class SystemProxyManager:
-    """Safely applies & restores OS proxy settings on Linux (GNOME gsettings) and Windows (WinINet)."""
+def find_free_port(preferred: int = 0) -> int:
+    if preferred > 0:
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+                s.bind(("127.0.0.1", preferred))
+                return s.getsockname()[1]
+        except OSError:
+            pass
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
 
-    def __init__(self) -> None:
-        self._applied = False
-        self._prev_gnome_mode: str | None = None
-        self._prev_win_enable: int | None = None
-        self._prev_win_server: str | None = None
 
-    def enable(self, host: str, port: int, log_fn) -> None:
-        if self._applied:
-            return
-        if IS_LINUX and shutil.which("gsettings"):
-            try:
-                cur = subprocess.check_output(
-                    ["gsettings", "get", "org.gnome.system.proxy", "mode"],
-                    text=True,
-                    stderr=subprocess.DEVNULL,
-                ).strip().strip("'")
-                self._prev_gnome_mode = cur
-                cmds = [
-                    ["gsettings", "set", "org.gnome.system.proxy", "mode", "manual"],
-                    ["gsettings", "set", "org.gnome.system.proxy.socks", "host", host],
-                    ["gsettings", "set", "org.gnome.system.proxy.socks", "port", str(port)],
-                    ["gsettings", "set", "org.gnome.system.proxy.http", "host", host],
-                    ["gsettings", "set", "org.gnome.system.proxy.http", "port", str(port)],
-                    ["gsettings", "set", "org.gnome.system.proxy.https", "host", host],
-                    ["gsettings", "set", "org.gnome.system.proxy.https", "port", str(port)],
-                ]
-                for c in cmds:
-                    subprocess.run(c, check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                self._applied = True
-                log_fn(f"Sistem Proxy aktif edildi (GNOME: {host}:{port})")
-            except Exception as e:
-                log_fn(f"Sistem proxy ayarlanamadı: {e}", "WARN")
-        elif IS_WINDOWS:
-            try:
-                import winreg  # type: ignore
-
-                key = winreg.OpenKey(
-                    winreg.HKEY_CURRENT_USER,
-                    r"Software\Microsoft\Windows\CurrentVersion\Internet Settings",
-                    0,
-                    winreg.KEY_READ | winreg.KEY_WRITE,
-                )
-                try:
-                    self._prev_win_enable, _ = winreg.QueryValueEx(key, "ProxyEnable")
-                except FileNotFoundError:
-                    self._prev_win_enable = 0
-                try:
-                    self._prev_win_server, _ = winreg.QueryValueEx(key, "ProxyServer")
-                except FileNotFoundError:
-                    self._prev_win_server = ""
-                winreg.SetValueEx(key, "ProxyEnable", 0, winreg.REG_DWORD, 1)
-                winreg.SetValueEx(key, "ProxyServer", 0, winreg.REG_SZ, f"socks={host}:{port};http={host}:{port};https={host}:{port}")
-                winreg.CloseKey(key)
-                self._applied = True
-                log_fn(f"Windows Sistem Proxy aktif edildi ({host}:{port})")
-            except Exception as e:
-                log_fn(f"Windows proxy ayarlanamadı: {e}", "WARN")
-
-    def disable(self, log_fn=None) -> None:
-        if not self._applied:
-            return
-        self._applied = False
-        if IS_LINUX and shutil.which("gsettings"):
-            mode = self._prev_gnome_mode or "none"
-            subprocess.run(
-                ["gsettings", "set", "org.gnome.system.proxy", "mode", mode],
-                check=False,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-            if log_fn:
-                log_fn(f"Sistem Proxy geri yüklendi (mode={mode})")
-        elif IS_WINDOWS:
-            try:
-                import winreg  # type: ignore
-
-                key = winreg.OpenKey(
-                    winreg.HKEY_CURRENT_USER,
-                    r"Software\Microsoft\Windows\CurrentVersion\Internet Settings",
-                    0,
-                    winreg.KEY_WRITE,
-                )
-                winreg.SetValueEx(key, "ProxyEnable", 0, winreg.REG_DWORD, int(self._prev_win_enable or 0))
-                if self._prev_win_server is not None:
-                    winreg.SetValueEx(key, "ProxyServer", 0, winreg.REG_SZ, self._prev_win_server)
-                winreg.CloseKey(key)
-                if log_fn:
-                    log_fn("Windows Sistem Proxy geri yüklendi.")
-            except Exception:
-                pass
+def resolve_effective_doh_url(provider_id: str, custom_url: str) -> str:
+    for p in DNS_PROVIDERS:
+        if p["id"] == provider_id:
+            if p.get("isCustom") and custom_url.strip().lower().startswith("https://"):
+                return custom_url.strip()
+            return p["dohUrl"]
+    return DNS_PROVIDERS[0]["dohUrl"]
 
 
 class OpenDpiDesktopEngine:
     def __init__(self) -> None:
         self.lock = threading.RLock()
         self.settings = load_settings()
-        self.proc: subprocess.Popen[str] | None = None
-        self.connected_since: float | None = None
+        self.proc: Optional[subprocess.Popen[str]] = None
+        self.doh_server: Optional[LocalDohServer] = None
+        self.connected_since: Optional[float] = None
+        self.active_socks_port: int = -1
+        self.active_doh_port: int = -1
+        self.blocked_ads_count: int = 0
         self.proxy_mgr = SystemProxyManager()
-        self.logs: deque[dict[str, str]] = deque(maxlen=200)
+        self.logs: deque[dict[str, str]] = deque(maxlen=300)
+        self.dns_queries: deque[dict[str, Any]] = deque(maxlen=120)
         self.ping_history: deque[int] = deque(maxlen=32)
-        self.live_ping_ms: int | None = None
+        self.live_ping_ms: Optional[int] = None
+        self.current_wifi_ssid: Optional[str] = get_current_wifi_ssid()
+        self._last_wifi_ssid: Optional[str] = self.current_wifi_ssid
         self._started_by_trigger = False
+        self._left_trigger_since: float = 0.0
+        self._watchdog_restarts = 0
         self._stop_event = threading.Event()
         self._excluded_file = Path(tempfile.gettempdir()) / "opendpi_desktop_excluded.txt"
 
-        self.log("OpenDPI Desktop 1.0.0 hazır.")
-        threading.Thread(target=self._ping_loop, daemon=True).start()
-        threading.Thread(target=self._trigger_loop, daemon=True).start()
+        self.log("OpenDPI Desktop v1.0.0 hazır.")
+        threading.Thread(target=self._background_monitor_loop, daemon=True).start()
         atexit.register(self.shutdown)
 
     def log(self, msg: str, level: str = "INFO") -> None:
@@ -277,24 +225,53 @@ class OpenDpiDesktopEngine:
         with self.lock:
             self.logs.append({"timestamp": ts, "level": level, "message": msg})
 
+    def record_dns(self, domain: str, outcome: str, latency_ms: int) -> None:
+        ts = time.strftime("%H:%M:%S")
+        with self.lock:
+            self.dns_queries.append(
+                {"timestamp": ts, "domain": domain, "outcome": outcome, "latencyMs": latency_ms}
+            )
+
     def is_running(self) -> bool:
         with self.lock:
             return self.proc is not None and self.proc.poll() is None
 
     def _get_profile(self, pid: str) -> dict[str, Any]:
+        mapped = {
+            "light_fast": "gaming_low_ping",
+            "turk_telekom": "smart_auto",
+            "vodafone": "smart_auto",
+            "auto_only_blocked": "smart_auto",
+        }.get(pid, pid)
         for p in PROFILES:
-            if p["id"] == pid:
+            if p["id"] == mapped:
                 return p
         return PROFILES[0]
 
-    def start(self, triggered_by: str | None = None) -> dict[str, Any]:
+    def _build_ciadpi_cmd(self, binary: Path, port: int, raw_args: str, excluded_domains: list[str]) -> list[str]:
+        cmd = [str(binary), "-i", "127.0.0.1", "-p", str(port), "-c", "2048", "-b", "32768", "-z", "1"]
+        cleaned_ex = sorted({n for d in excluded_domains if (n := normalize_domain(d))})
+        if cleaned_ex:
+            self._excluded_file.write_text("\n".join(cleaned_ex), encoding="utf-8")
+            cmd.extend(["-H", str(self._excluded_file), "-A", "n"])
+        tokens = shlex.split(raw_args)
+        i = 0
+        while i < len(tokens):
+            if tokens[i] in ("-i", "--ip", "-p", "--port"):
+                i += 2
+                continue
+            cmd.append(tokens[i])
+            i += 1
+        return cmd
+
+    def start(self, triggered_by: Optional[str] = None) -> dict[str, Any]:
         with self.lock:
             if self.is_running():
                 return self.get_state()
 
             binary = find_ciadpi_binary()
             if not binary:
-                self.log("ciadpi motoru bulunamadı (desktop/bin/ciadpi).", "ERROR")
+                self.log("ciadpi motoru bulunamadı (desktop/bin/ciadpi). build_ciadpi.sh ile derleyin.", "ERROR")
                 return {"error": "ciadpi binary missing", **self.get_state()}
 
             profile = self._get_profile(self.settings["selectedProfileId"])
@@ -303,55 +280,91 @@ class OpenDpiDesktopEngine:
                 if profile.get("isCustom")
                 else profile["args"]
             )
-            port = int(self.settings.get("listenPort", 10808))
+            socks_port = find_free_port(int(self.settings.get("listenPort", 10808)))
+            self.blocked_ads_count = 0
 
-            excluded = [d.strip().lower() for d in self.settings.get("excludedDomains", []) if d.strip()]
-            cmd = [str(binary), "-i", "127.0.0.1", "-p", str(port), "-c", "2048", "-b", "32768", "-z", "1"]
-            if excluded:
-                self._excluded_file.write_text("\n".join(sorted(set(excluded))), encoding="utf-8")
-                cmd.extend(["-H", str(self._excluded_file), "-A", "n"])
+            # 1. Start Local Encrypted DoH Server + Zero-Latency AdBlocker
+            doh_port = 0
+            if self.settings.get("dohEnabled", True):
+                ad_blocker = None
+                if self.settings.get("adBlockEnabled", False):
+                    ad_blocker = DnsAdBlocker(
+                        custom_blocked=set(self.settings.get("customBlockedDomains", [])),
+                        custom_allowed=set(self.settings.get("excludedDomains", [])),
+                    )
+                    total_rules = len(DEFAULT_AD_DOMAINS) + len(self.settings.get("customBlockedDomains", []))
+                    self.log(f"DNS Reklam & İzleyici Engelleyici aktif ({total_rules} kural).")
 
-            tokens = shlex.split(raw_args)
-            i = 0
-            while i < len(tokens):
-                if tokens[i] in ("-i", "--ip", "-p", "--port"):
-                    i += 2
-                    continue
-                cmd.append(tokens[i])
-                i += 1
+                doh_url = resolve_effective_doh_url(
+                    self.settings.get("dnsProviderId", "cloudflare"),
+                    self.settings.get("customDohUrl", ""),
+                )
+                self.doh_server = LocalDohServer(
+                    doh_url=doh_url,
+                    ad_blocker=ad_blocker,
+                    on_ad_blocked=self._set_blocked_count,
+                    on_dns_query=self.record_dns,
+                    on_log=self.log,
+                )
+                doh_port = self.doh_server.start(preferred_port=0)
+
+            # 2. Launch native ciadpi with OPENDPI_DOH_PORT hook
+            cmd = self._build_ciadpi_cmd(binary, socks_port, raw_args, self.settings.get("excludedDomains", []))
+            env = os.environ.copy()
+            if doh_port > 0:
+                env["OPENDPI_DOH_PORT"] = str(doh_port)
+            else:
+                env.pop("OPENDPI_DOH_PORT", None)
 
             try:
-                creationflags = 0x08000000 if IS_WINDOWS else 0  # CREATE_NO_WINDOW
+                creationflags = 0x08000000 if IS_WINDOWS else 0
                 self.proc = subprocess.Popen(
                     cmd,
                     stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT,
                     text=True,
+                    env=env,
                     creationflags=creationflags,
                 )
                 time.sleep(0.15)
                 if self.proc.poll() is not None:
                     out = self.proc.stdout.read() if self.proc.stdout else ""
                     self.proc = None
+                    if self.doh_server:
+                        self.doh_server.stop()
+                        self.doh_server = None
                     self.log(f"ciadpi başlatılamadı: {out.strip()}", "ERROR")
                     return {"error": out.strip() or "Failed to start ciadpi", **self.get_state()}
 
+                self.active_socks_port = socks_port
+                self.active_doh_port = doh_port
                 self.connected_since = time.time()
+                self._watchdog_restarts = 0
                 self._started_by_trigger = triggered_by is not None
+                self._left_trigger_since = 0.0
+                self.current_wifi_ssid = get_current_wifi_ssid()
+                self._last_wifi_ssid = self.current_wifi_ssid
+
                 if triggered_by:
                     self.log(f"Akıllı Tetikleyici: '{triggered_by}' algılandı → OpenDPI başlatıldı.")
-                self.log(f"OpenDPI aktif! Profil: {profile['name']} (127.0.0.1:{port} SOCKS5 + HTTP)")
+                self.log(f"OpenDPI aktif! Profil: {profile['name']} (127.0.0.1:{socks_port} SOCKS5 + HTTP)")
 
                 if self.settings.get("systemProxy", True):
-                    self.proxy_mgr.enable("127.0.0.1", port, self.log)
+                    self.proxy_mgr.enable("127.0.0.1", socks_port, self.log)
 
                 threading.Thread(target=self._probe_ping_once, daemon=True).start()
             except Exception as e:
                 self.proc = None
+                if self.doh_server:
+                    self.doh_server.stop()
+                    self.doh_server = None
                 self.log(f"Başlatma hatası: {e}", "ERROR")
                 return {"error": str(e), **self.get_state()}
 
             return self.get_state()
+
+    def _set_blocked_count(self, count: int) -> None:
+        self.blocked_ads_count = count
 
     def stop(self) -> dict[str, Any]:
         with self.lock:
@@ -366,38 +379,88 @@ class OpenDpiDesktopEngine:
                     except Exception:
                         pass
                 self.proc = None
+            if self.doh_server is not None:
+                self.doh_server.stop()
+                self.doh_server = None
+            self.active_socks_port = -1
+            self.active_doh_port = -1
             self.connected_since = None
             self.live_ping_ms = None
             self.ping_history.clear()
             self._started_by_trigger = False
+            self._left_trigger_since = 0.0
             self.log("OpenDPI durduruldu.")
             return self.get_state()
 
+    def refresh(self) -> dict[str, Any]:
+        if not self.is_running():
+            return self.get_state()
+        if self.doh_server:
+            self.doh_server.refresh_connections()
+        ms = self._probe_ping_once()
+        self.log(f"Manuel tazeleme tamamlandı ({f'{ms} ms' if ms else 'DNS tazelendi'}).")
+        return self.get_state()
+
     def shutdown(self) -> None:
         self._stop_event.set()
-        if self.is_running() or self.proxy_mgr._applied:
+        if self.is_running() or self.proxy_mgr.is_applied or self.doh_server is not None:
             self.stop()
 
+    def apply_scenario(self, mode: str) -> dict[str, Any]:
+        mode = mode.upper()
+        if mode == "GAMING":
+            patch = {
+                "selectedProfileId": "gaming_low_ping",
+                "dnsProviderId": "cloudflare",
+                "dohEnabled": True,
+                "adBlockEnabled": False,
+            }
+            self.log("Oyun Modu uygulandı (1.1.1.1 DoH • Ultra Düşük Ping).")
+        elif mode == "PRIVACY":
+            patch = {
+                "selectedProfileId": "smart_auto",
+                "dnsProviderId": "cloudflare",
+                "dohEnabled": True,
+                "adBlockEnabled": True,
+            }
+            self.log("Reklamsız Gizlilik modu uygulandı.")
+        else:
+            patch = {
+                "selectedProfileId": "smart_auto",
+                "dnsProviderId": "cloudflare",
+                "dohEnabled": True,
+                "adBlockEnabled": False,
+            }
+            self.log("Standart Özgür mod uygulandı.")
+        return self.update_settings(patch)
+
     def update_settings(self, patch: dict[str, Any]) -> dict[str, Any]:
+        restart_keys = {
+            "selectedProfileId",
+            "customProfileArgs",
+            "dohEnabled",
+            "dnsProviderId",
+            "customDohUrl",
+            "adBlockEnabled",
+            "customBlockedDomains",
+            "excludedDomains",
+            "listenPort",
+            "systemProxy",
+        }
         restart_needed = False
         with self.lock:
-            for k in (
-                "selectedProfileId",
-                "customProfileArgs",
-                "dnsProviderId",
-                "accentSkin",
-                "listenPort",
-                "systemProxy",
-                "excludedDomains",
-                "appTriggerEnabled",
-                "appTriggerAutoStop",
-                "appTriggerProcesses",
-            ):
-                if k in patch:
-                    if k in ("selectedProfileId", "customProfileArgs", "listenPort", "systemProxy", "excludedDomains"):
-                        if self.settings.get(k) != patch[k]:
-                            restart_needed = True
-                    self.settings[k] = patch[k]
+            for k, v in patch.items():
+                if k not in DEFAULT_SETTINGS:
+                    continue
+                if k in restart_keys and self.settings.get(k) != v:
+                    restart_needed = True
+                self.settings[k] = v
+                if k == "autoStartOnBoot":
+                    ok = set_os_autostart(bool(v), BASE_DIR)
+                    if ok:
+                        self.log(
+                            "Sistem açılışında otomatik başlatma " + ("açıldı." if v else "kapatıldı.")
+                        )
             save_settings(self.settings)
 
         if restart_needed and self.is_running():
@@ -405,50 +468,113 @@ class OpenDpiDesktopEngine:
             self.start()
         return self.get_state()
 
-    def export_android_compatible_json(self) -> str:
+    def mutate_domain_list(self, key: str, raw: str, add: bool) -> dict[str, Any]:
+        norm = normalize_domain(raw)
+        if not norm:
+            return {"error": "Geçersiz alan adı biçimi.", **self.get_state()}
         with self.lock:
+            cur = list(self.settings.get(key, []))
+            if add:
+                if norm not in cur:
+                    cur.append(norm)
+            else:
+                cur = [d for d in cur if d != norm]
+        patch: dict[str, Any] = {key: sorted(set(cur))}
+        if key == "customBlockedDomains" and add and not self.settings.get("adBlockEnabled"):
+            patch["adBlockEnabled"] = True
+        return self.update_settings(patch)
+
+    def mutate_trusted_wifi(self, ssid: str, add: bool) -> dict[str, Any]:
+        cleaned = ssid.strip().strip('"').strip()
+        if not cleaned:
+            return {"error": "Geçerli bir Wi-Fi adı girin.", **self.get_state()}
+        with self.lock:
+            cur = list(self.settings.get("trustedWifiSsids", []))
+            if add:
+                if not any(x.lower() == cleaned.lower() for x in cur):
+                    cur.append(cleaned)
+            else:
+                cur = [x for x in cur if x.lower() != cleaned.lower()]
+        return self.update_settings({"trustedWifiSsids": sorted(cur)})
+
+    def export_android_json(self, compact: bool = False) -> str:
+        with self.lock:
+            s = self.settings
             payload = {
                 "format": "opendpi-config-v1",
-                "selectedProfileId": self.settings["selectedProfileId"],
+                "selectedProfileId": s["selectedProfileId"],
                 "separateMobileProfile": False,
-                "mobileProfileId": self.settings["selectedProfileId"],
-                "customProfileArgs": self.settings["customProfileArgs"],
-                "dohEnabled": True,
+                "mobileProfileId": s["selectedProfileId"],
+                "customProfileArgs": s["customProfileArgs"],
+                "dohEnabled": s["dohEnabled"],
                 "hijackAllDns": True,
-                "dnsProviderId": self.settings["dnsProviderId"],
-                "customDohUrl": "",
-                "adBlockEnabled": False,
-                "customBlockedDomains": [],
-                "excludedDomains": self.settings["excludedDomains"],
+                "dnsProviderId": s["dnsProviderId"],
+                "customDohUrl": s["customDohUrl"],
+                "adBlockEnabled": s["adBlockEnabled"],
+                "customBlockedDomains": s["customBlockedDomains"],
+                "excludedDomains": s["excludedDomains"],
                 "splitTunnelMode": "ALL_APPS",
                 "selectedPackages": [],
                 "ipv6Enabled": False,
-                "autoStartOnBoot": False,
-                "themeMode": "DARK",
-                "accentSkin": self.settings["accentSkin"],
-                "appLanguage": "TR",
+                "autoStartOnBoot": s["autoStartOnBoot"],
+                "themeMode": s["themeMode"],
+                "accentSkin": s["accentSkin"],
+                "appLanguage": s["appLanguage"],
             }
+            if compact:
+                compact_payload = {
+                    "format": "opendpi-config-v1",
+                    "selectedProfileId": s["selectedProfileId"],
+                    "dnsProviderId": s["dnsProviderId"],
+                    "dohEnabled": s["dohEnabled"],
+                    "hijackAllDns": True,
+                    "adBlockEnabled": s["adBlockEnabled"],
+                    "customProfileArgs": s["customProfileArgs"],
+                    "customDohUrl": s["customDohUrl"],
+                    "excludedDomains": s["excludedDomains"],
+                    "accentSkin": s["accentSkin"],
+                }
+                return json.dumps(compact_payload, separators=(",", ":"), ensure_ascii=False)
             return json.dumps(payload, indent=2, ensure_ascii=False)
 
-    def import_android_compatible_json(self, raw: str) -> dict[str, Any]:
+    def import_android_json(self, raw: str) -> dict[str, Any]:
         parsed = json.loads(raw)
         if not isinstance(parsed, dict):
-            raise ValueError("Geçersiz JSON")
+            raise ValueError("Geçersiz JSON biçimi.")
+        fmt = parsed.get("format")
+        if fmt and not str(fmt).startswith("opendpi-config"):
+            raise ValueError(f"Desteklenmeyen biçim: {fmt}")
         patch: dict[str, Any] = {}
         if "selectedProfileId" in parsed:
             patch["selectedProfileId"] = self._get_profile(str(parsed["selectedProfileId"]))["id"]
         if "customProfileArgs" in parsed:
             patch["customProfileArgs"] = str(parsed["customProfileArgs"])
+        if "dohEnabled" in parsed:
+            patch["dohEnabled"] = bool(parsed["dohEnabled"])
         if "dnsProviderId" in parsed and any(d["id"] == parsed["dnsProviderId"] for d in DNS_PROVIDERS):
             patch["dnsProviderId"] = parsed["dnsProviderId"]
+        if "customDohUrl" in parsed:
+            patch["customDohUrl"] = str(parsed["customDohUrl"])
+        if "adBlockEnabled" in parsed:
+            patch["adBlockEnabled"] = bool(parsed["adBlockEnabled"])
+        if isinstance(parsed.get("customBlockedDomains"), list):
+            patch["customBlockedDomains"] = [
+                n for x in parsed["customBlockedDomains"] if (n := normalize_domain(str(x)))
+            ]
+        if isinstance(parsed.get("excludedDomains"), list):
+            patch["excludedDomains"] = [
+                n for x in parsed["excludedDomains"] if (n := normalize_domain(str(x)))
+            ]
         if "accentSkin" in parsed:
             patch["accentSkin"] = str(parsed["accentSkin"])
-        if isinstance(parsed.get("excludedDomains"), list):
-            patch["excludedDomains"] = [str(x).strip().lower() for x in parsed["excludedDomains"] if str(x).strip()]
+        if "themeMode" in parsed and parsed["themeMode"] in ("DARK", "LIGHT"):
+            patch["themeMode"] = parsed["themeMode"]
+        if "appLanguage" in parsed and parsed["appLanguage"] in ("TR", "EN"):
+            patch["appLanguage"] = parsed["appLanguage"]
         self.log("Android/OpenDPI JSON yapılandırması içe aktarıldı.")
         return self.update_settings(patch)
 
-    def _probe_ping_once(self) -> int | None:
+    def _probe_ping_once(self) -> Optional[int]:
         for host in ("1.1.1.1", "8.8.8.8"):
             t0 = time.perf_counter()
             try:
@@ -463,105 +589,246 @@ class OpenDpiDesktopEngine:
                 continue
         return None
 
-    def _ping_loop(self) -> None:
+    def _background_monitor_loop(self) -> None:
+        tick = 0
         while not self._stop_event.is_set():
-            if self.is_running():
-                self._probe_ping_once()
-            self._stop_event.wait(5.0)
-
-    def _running_process_names(self) -> str:
-        try:
-            if IS_WINDOWS:
-                return subprocess.check_output(["tasklist"], text=True, stderr=subprocess.DEVNULL).lower()
-            return subprocess.check_output(["ps", "-eo", "comm="], text=True, stderr=subprocess.DEVNULL).lower()
-        except Exception:
-            return ""
-
-    def _trigger_loop(self) -> None:
-        while not self._stop_event.is_set():
+            tick += 1
             try:
-                enabled = bool(self.settings.get("appTriggerEnabled"))
-                targets = [t.strip().lower() for t in self.settings.get("appTriggerProcesses", []) if t.strip()]
-                if enabled and targets:
-                    procs = self._running_process_names()
-                    matched = next((t for t in targets if t in procs), None)
-                    if matched and not self.is_running():
-                        self.start(triggered_by=matched)
-                    elif not matched and self.is_running() and self._started_by_trigger and self.settings.get("appTriggerAutoStop"):
-                        self.log("Akıllı Tetikleyici: Seçili uygulamalar kapandı → OpenDPI durduruluyor.")
+                # 1. Watchdog: auto-recover if ciadpi unexpectedly died
+                with self.lock:
+                    unexpected_exit = self.proc is not None and self.proc.poll() is not None
+                if unexpected_exit:
+                    if self._watchdog_restarts < 2:
+                        self._watchdog_restarts += 1
+                        self.log(f"Motor beklenmedik durdu, otomatik kurtarma ({self._watchdog_restarts}/2)...", "WARN")
                         self.stop()
+                        self.start()
+                    else:
+                        self.log("Motor kurtarma limiti aşıldı.", "ERROR")
+                        self.stop()
+
+                # 2. Live ping every ~6 seconds when connected
+                if self.is_running() and tick % 2 == 0:
+                    self._probe_ping_once()
+
+                # 3. Trusted Wi-Fi SSID auto-pause check every ~6 seconds
+                if tick % 2 == 0:
+                    ssid = get_current_wifi_ssid()
+                    self.current_wifi_ssid = ssid
+                    if (
+                        self.is_running()
+                        and self.settings.get("trustedWifiEnabled")
+                        and self.settings.get("trustedWifiSsids")
+                        and ssid
+                        and ssid.lower() != (self._last_wifi_ssid or "").lower()
+                    ):
+                        self._last_wifi_ssid = ssid
+                        trusted = [x.lower() for x in self.settings.get("trustedWifiSsids", [])]
+                        if ssid.lower() in trusted:
+                            self.log(f"Güvenilir Wi-Fi algılandı ({ssid}) → OpenDPI otomatik duraklatılıyor.")
+                            self.stop()
+
+                # 4. App-Triggered Auto-Start & 8s Auto-Stop
+                if self.settings.get("appTriggerEnabled"):
+                    targets = [t.strip().lower() for t in self.settings.get("appTriggerProcesses", []) if t.strip()]
+                    if targets:
+                        blob = get_running_processes_blob()
+                        matched = next((t for t in targets if t in blob), None)
+                        if matched:
+                            self._left_trigger_since = 0.0
+                            if not self.is_running():
+                                self.start(triggered_by=matched)
+                        elif (
+                            self.is_running()
+                            and self._started_by_trigger
+                            and self.settings.get("appTriggerAutoStop")
+                        ):
+                            now = time.time()
+                            if self._left_trigger_since == 0.0:
+                                self._left_trigger_since = now
+                            elif now - self._left_trigger_since >= 8.0:
+                                self.log("Akıllı Tetikleyici: Seçili uygulamalar kapandı → OpenDPI durduruluyor.")
+                                self.stop()
             except Exception:
                 pass
-            self._stop_event.wait(2.5)
+            self._stop_event.wait(3.0)
 
-    def resolve_doh(self, domain: str) -> str | None:
-        prov_id = self.settings.get("dnsProviderId", "cloudflare")
-        url = (
-            f"https://8.8.8.8/resolve?name={domain}&type=A"
-            if prov_id == "google"
-            else f"https://1.1.1.1/dns-query?name={domain}&type=A"
-        )
-        try:
-            req = urllib.request.Request(url, headers={"Accept": "application/dns-json"})
-            with urllib.request.urlopen(req, timeout=2.5) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-            for ans in data.get("Answer", []):
-                if ans.get("type") == 1:
-                    return ans["data"]
-        except Exception:
-            return None
-        return None
+    def _probe_target(self, name: str, url: str, socks_port: Optional[int]) -> dict[str, Any]:
+        """Measures true warm 1-RTT HTTP/2 latency via curl (2 sequential requests on 1 keep-alive connection)."""
+        if shutil.which("curl"):
+            cmd = [
+                "curl",
+                "-sS",
+                "-I",
+                "--max-time",
+                "6",
+                "-w",
+                "OPENDPI_PROBE %{http_code} %{time_starttransfer}\n",
+            ]
+            if socks_port:
+                # --socks5-hostname forces ciadpi to resolve via our local encrypted DoH!
+                cmd.extend(["--socks5-hostname", f"127.0.0.1:{socks_port}"])
+            # Each URL needs its own -o devnull in curl; 2nd request reuses keep-alive TCP+TLS -> true 1-RTT ping!
+            cmd.extend(["-o", os.devnull, url, "-o", os.devnull, url])
+            try:
+                res = subprocess.run(cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=10)
+                valid = []
+                for line in res.stdout.splitlines():
+                    if not line.startswith("OPENDPI_PROBE "):
+                        continue
+                    parts = line.split()
+                    if len(parts) == 3:
+                        try:
+                            code = int(parts[1])
+                            ms = max(1, int(float(parts[2]) * 1000))
+                            if 200 <= code < 500:
+                                valid.append((code, ms))
+                        except ValueError:
+                            continue
+                if valid:
+                    best_code, _ = valid[-1]
+                    min_ms = min(m for _, m in valid)
+                    return {"name": name, "reachable": True, "latencyMs": min_ms, "httpCode": best_code}
+            except Exception:
+                pass
+        return {"name": name, "reachable": False, "latencyMs": 0, "httpCode": 0}
 
-    def run_diagnostics(self) -> list[dict[str, Any]]:
+    def run_diagnostics(self, custom_site: str = "") -> list[dict[str, Any]]:
         targets = [
-            ("Discord", "discord.com", "/api/v10/gateway"),
-            ("Roblox", "www.roblox.com", "/"),
-            ("Instagram", "www.instagram.com", "/"),
-            ("YouTube", "www.youtube.com", "/generate_204"),
-            ("Cloudflare", "1.1.1.1", "/cdn-cgi/trace"),
+            ("Discord", "https://discord.com/api/v10/gateway"),
+            ("Roblox", "https://www.roblox.com/"),
+            ("Instagram", "https://www.instagram.com/"),
+            ("YouTube", "https://www.youtube.com/generate_204"),
+            ("Cloudflare", "https://1.1.1.1/cdn-cgi/trace"),
         ]
-        results = []
-        running = self.is_running()
-        port = int(self.settings.get("listenPort", 10808))
+        cs = custom_site.strip()
+        if cs:
+            url = cs if cs.startswith(("http://", "https://")) else f"https://{cs}/"
+            label = cs.replace("https://", "").replace("http://", "").split("/")[0]
+            targets.append((label, url))
 
-        for name, host, path in targets:
-            ip = host if host[0].isdigit() else (self.resolve_doh(host) if running else None)
-            if not running:
-                try:
-                    ip = socket.gethostbyname(host)
-                except Exception:
-                    ip = None
-            if not ip:
-                results.append({"name": name, "reachable": False, "latencyMs": 0})
-                continue
+        port = self.active_socks_port if self.is_running() else None
+        with ThreadPoolExecutor(max_workers=len(targets)) as ex:
+            return list(ex.map(lambda t: self._probe_target(t[0], t[1], port), targets))
 
-            if running and shutil.which("curl"):
+    def run_before_after(self) -> list[dict[str, Any]]:
+        targets = [
+            ("Discord", "https://discord.com/api/v10/gateway"),
+            ("Roblox", "https://www.roblox.com/"),
+            ("YouTube", "https://www.youtube.com/generate_204"),
+            ("Wikipedia", "https://en.wikipedia.org/"),
+            ("Cloudflare", "https://1.1.1.1/cdn-cgi/trace"),
+        ]
+        # 1. Direct (no proxy)
+        with ThreadPoolExecutor(max_workers=len(targets)) as ex:
+            direct = list(ex.map(lambda t: self._probe_target(t[0], t[1], None), targets))
+
+        # 2. Via OpenDPI (existing or temporary ciadpi + DoH)
+        temp_proc = None
+        temp_doh = None
+        socks_port = self.active_socks_port if self.is_running() else None
+        try:
+            if not socks_port:
+                binary = find_ciadpi_binary()
+                if binary:
+                    doh_url = resolve_effective_doh_url(
+                        self.settings.get("dnsProviderId", "cloudflare"),
+                        self.settings.get("customDohUrl", ""),
+                    )
+                    temp_doh = LocalDohServer(doh_url=doh_url)
+                    dp = temp_doh.start(0)
+                    sp = find_free_port(0)
+                    profile = self._get_profile(self.settings["selectedProfileId"])
+                    raw_args = self.settings["customProfileArgs"] if profile.get("isCustom") else profile["args"]
+                    cmd = self._build_ciadpi_cmd(binary, sp, raw_args, self.settings.get("excludedDomains", []))
+                    env = os.environ.copy()
+                    env["OPENDPI_DOH_PORT"] = str(dp)
+                    creationflags = 0x08000000 if IS_WINDOWS else 0
+                    temp_proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env, creationflags=creationflags)
+                    time.sleep(0.18)
+                    if temp_proc.poll() is None:
+                        socks_port = sp
+
+            if socks_port:
+                with ThreadPoolExecutor(max_workers=len(targets)) as ex:
+                    bypass = list(ex.map(lambda t: self._probe_target(t[0], t[1], socks_port), targets))
+            else:
+                bypass = [{"reachable": False, "latencyMs": 0} for _ in targets]
+        finally:
+            if temp_proc:
                 try:
-                    cmd = [
-                        "curl", "-sS", "-I", "-o", "/dev/null",
-                        "--max-time", "4",
-                        "--socks5", f"127.0.0.1:{port}",
-                        "--resolve", f"{host}:443:{ip}",
-                        "-w", "%{http_code} %{time_connect} %{time_starttransfer}",
-                        f"https://{host}{path}",
-                    ]
-                    out = subprocess.check_output(cmd, text=True, stderr=subprocess.DEVNULL).strip().split()
-                    code = int(out[0])
-                    ttfb_ms = max(1, int(float(out[2]) * 1000))
-                    results.append({"name": name, "reachable": 200 <= code < 500, "latencyMs": ttfb_ms, "httpCode": code})
-                    continue
+                    temp_proc.terminate()
+                    temp_proc.wait(timeout=2)
                 except Exception:
                     pass
+            if temp_doh:
+                temp_doh.stop()
 
-            # Fallback direct TCP connect check
-            t0 = time.perf_counter()
-            try:
-                s = socket.create_connection((ip, 443), timeout=3.0)
-                ms = max(1, int((time.perf_counter() - t0) * 1000))
-                s.close()
-                results.append({"name": name, "reachable": True, "latencyMs": ms, "httpCode": 200})
-            except Exception:
-                results.append({"name": name, "reachable": False, "latencyMs": 0, "httpCode": 0})
+        rows = []
+        for idx, (name, _) in enumerate(targets):
+            rows.append(
+                {
+                    "name": name,
+                    "directReachable": direct[idx]["reachable"],
+                    "directLatencyMs": direct[idx]["latencyMs"],
+                    "bypassReachable": bypass[idx]["reachable"],
+                    "bypassLatencyMs": bypass[idx]["latencyMs"],
+                }
+            )
+        return rows
+
+    def benchmark_profiles(self) -> list[dict[str, Any]]:
+        binary = find_ciadpi_binary()
+        if not binary:
+            return []
+        targets = [
+            ("Discord", "https://discord.com/api/v10/gateway"),
+            ("Roblox", "https://www.roblox.com/"),
+            ("Cloudflare", "https://1.1.1.1/cdn-cgi/trace"),
+        ]
+        doh_url = resolve_effective_doh_url(
+            self.settings.get("dnsProviderId", "cloudflare"),
+            self.settings.get("customDohUrl", ""),
+        )
+        temp_doh = LocalDohServer(doh_url=doh_url)
+        dp = temp_doh.start(0)
+        results = []
+        try:
+            for p in PROFILES:
+                if p.get("isCustom"):
+                    continue
+                sp = find_free_port(0)
+                cmd = self._build_ciadpi_cmd(binary, sp, p["args"], self.settings.get("excludedDomains", []))
+                env = os.environ.copy()
+                env["OPENDPI_DOH_PORT"] = str(dp)
+                creationflags = 0x08000000 if IS_WINDOWS else 0
+                proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env, creationflags=creationflags)
+                time.sleep(0.15)
+                try:
+                    if proc.poll() is None:
+                        with ThreadPoolExecutor(max_workers=len(targets)) as ex:
+                            probes = list(ex.map(lambda t: self._probe_target(t[0], t[1], sp), targets))
+                        passed = [x["latencyMs"] for x in probes if x["reachable"]]
+                        avg = int(sum(passed) / len(passed)) if passed else 0
+                        results.append(
+                            {
+                                "profileId": p["id"],
+                                "profileName": p["name"],
+                                "passedCount": len(passed),
+                                "totalCount": len(targets),
+                                "averageLatencyMs": avg,
+                            }
+                        )
+                finally:
+                    try:
+                        proc.terminate()
+                        proc.wait(timeout=2)
+                    except Exception:
+                        pass
+        finally:
+            temp_doh.stop()
+
+        results.sort(key=lambda x: (-x["passedCount"], x["averageLatencyMs"] or 999999))
         return results
 
     def get_state(self) -> dict[str, Any]:
@@ -573,13 +840,18 @@ class OpenDpiDesktopEngine:
                 "platform": platform.system(),
                 "connected": running,
                 "uptimeSec": uptime,
+                "activeSocksPort": self.active_socks_port,
+                "activeDohPort": self.active_doh_port,
+                "blockedAdsCount": self.blocked_ads_count,
                 "livePingMs": self.live_ping_ms,
                 "pingHistory": list(self.ping_history),
-                "systemProxyActive": self.proxy_mgr._applied,
+                "currentWifiSsid": self.current_wifi_ssid,
+                "systemProxyActive": self.proxy_mgr.is_applied,
                 "settings": dict(self.settings),
                 "profiles": PROFILES,
                 "dnsProviders": DNS_PROVIDERS,
-                "logs": list(self.logs)[-80:],
+                "logs": list(self.logs),
+                "dnsQueries": list(self.dns_queries),
             }
 
 
@@ -588,7 +860,7 @@ ENGINE = OpenDpiDesktopEngine()
 
 class DesktopHandler(BaseHTTPRequestHandler):
     def log_message(self, fmt: str, *args: Any) -> None:
-        return  # Keep terminal clean
+        return
 
     def _send_json(self, obj: Any, status: int = 200) -> None:
         raw = json.dumps(obj, ensure_ascii=False).encode("utf-8")
@@ -605,7 +877,7 @@ class DesktopHandler(BaseHTTPRequestHandler):
         return json.loads(self.rfile.read(length).decode("utf-8"))
 
     def do_GET(self) -> None:
-        if self.path == "/" or self.path == "/index.html":
+        if self.path in ("/", "/index.html"):
             html = (UI_DIR / "index.html").read_bytes()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -627,7 +899,11 @@ class DesktopHandler(BaseHTTPRequestHandler):
             self._send_json(ENGINE.get_state())
             return
         if self.path == "/api/export":
-            self._send_json({"json": ENGINE.export_android_compatible_json()})
+            self._send_json({"json": ENGINE.export_android_json(compact=False)})
+            return
+        if self.path == "/api/qr":
+            compact = ENGINE.export_android_json(compact=True)
+            self._send_json({"json": compact, "svg": generate_qr_svg(compact)})
             return
         self.send_error(HTTPStatus.NOT_FOUND)
 
@@ -637,15 +913,48 @@ class DesktopHandler(BaseHTTPRequestHandler):
                 self._send_json(ENGINE.start())
             elif self.path == "/api/stop":
                 self._send_json(ENGINE.stop())
+            elif self.path == "/api/refresh":
+                self._send_json(ENGINE.refresh())
+            elif self.path == "/api/scenario":
+                body = self._read_json()
+                self._send_json(ENGINE.apply_scenario(str(body.get("mode", "STANDARD"))))
             elif self.path == "/api/settings":
                 self._send_json(ENGINE.update_settings(self._read_json()))
             elif self.path == "/api/diagnostics":
-                self._send_json({"results": ENGINE.run_diagnostics()})
-            elif self.path == "/api/import":
                 body = self._read_json()
-                self._send_json(ENGINE.import_android_compatible_json(body.get("json", "")))
+                self._send_json({"results": ENGINE.run_diagnostics(str(body.get("customSite", "")))})
+            elif self.path == "/api/compare":
+                self._send_json({"results": ENGINE.run_before_after()})
+            elif self.path == "/api/benchmark-profiles":
+                self._send_json({"results": ENGINE.benchmark_profiles()})
+            elif self.path == "/api/benchmark-dns":
+                self._send_json({"results": benchmark_dns_providers(ENGINE.settings.get("customDohUrl", ""))})
+            elif self.path == "/api/block-domain":
+                self._send_json(ENGINE.mutate_domain_list("customBlockedDomains", str(self._read_json().get("domain", "")), True))
+            elif self.path == "/api/unblock-domain":
+                self._send_json(ENGINE.mutate_domain_list("customBlockedDomains", str(self._read_json().get("domain", "")), False))
+            elif self.path == "/api/exclude-domain":
+                self._send_json(ENGINE.mutate_domain_list("excludedDomains", str(self._read_json().get("domain", "")), True))
+            elif self.path == "/api/unexclude-domain":
+                self._send_json(ENGINE.mutate_domain_list("excludedDomains", str(self._read_json().get("domain", "")), False))
+            elif self.path == "/api/trusted-wifi/add":
+                self._send_json(ENGINE.mutate_trusted_wifi(str(self._read_json().get("ssid", "")), True))
+            elif self.path == "/api/trusted-wifi/remove":
+                self._send_json(ENGINE.mutate_trusted_wifi(str(self._read_json().get("ssid", "")), False))
+            elif self.path == "/api/trusted-wifi/add-current":
+                ssid = get_current_wifi_ssid()
+                ENGINE.current_wifi_ssid = ssid
+                if ssid:
+                    self._send_json(ENGINE.mutate_trusted_wifi(ssid, True))
+                else:
+                    self._send_json({"error": "Bağlı Wi-Fi adı okunamadı.", **ENGINE.get_state()})
+            elif self.path == "/api/import":
+                self._send_json(ENGINE.import_android_json(str(self._read_json().get("json", ""))))
             elif self.path == "/api/clear-logs":
                 ENGINE.logs.clear()
+                self._send_json(ENGINE.get_state())
+            elif self.path == "/api/clear-dns":
+                ENGINE.dns_queries.clear()
                 self._send_json(ENGINE.get_state())
             else:
                 self.send_error(HTTPStatus.NOT_FOUND)
@@ -654,7 +963,6 @@ class DesktopHandler(BaseHTTPRequestHandler):
 
 
 def open_app_window(url: str) -> None:
-    """Launch as a clean frameless desktop app window using Chrome/Edge/Brave --app mode."""
     browsers = [
         "google-chrome",
         "brave-browser",
@@ -663,11 +971,28 @@ def open_app_window(url: str) -> None:
         "microsoft-edge",
         "msedge",
     ]
+    if IS_WINDOWS:
+        win_paths = [
+            Path(os.environ.get("PROGRAMFILES(X86)", "")) / "Microsoft/Edge/Application/msedge.exe",
+            Path(os.environ.get("PROGRAMFILES", "")) / "Microsoft/Edge/Application/msedge.exe",
+            Path(os.environ.get("PROGRAMFILES", "")) / "Google/Chrome/Application/chrome.exe",
+            Path(os.environ.get("LOCALAPPDATA", "")) / "Google/Chrome/Application/chrome.exe",
+            Path(os.environ.get("LOCALAPPDATA", "")) / "BraveSoftware/Brave-Browser/Application/brave.exe",
+        ]
+        for wp in win_paths:
+            if wp.is_file():
+                subprocess.Popen(
+                    [str(wp), f"--app={url}", "--window-size=470,790"],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                return
+
     for b in browsers:
         exe = shutil.which(b)
         if exe:
             subprocess.Popen(
-                [exe, f"--app={url}", "--window-size=460,760", "--class=OpenDPI"],
+                [exe, f"--app={url}", "--window-size=470,790", "--class=OpenDPI"],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
@@ -684,7 +1009,7 @@ def main() -> None:
 
     server = ThreadingHTTPServer(("127.0.0.1", port), DesktopHandler)
     url = f"http://127.0.0.1:{port}"
-    print(f"OpenDPI Desktop 1.0.0 running at {url}")
+    print(f"OpenDPI Desktop v1.0.0 running at {url}")
 
     def handle_sig(_sig: int, _frame: Any) -> None:
         ENGINE.shutdown()
