@@ -105,11 +105,11 @@ data class AppStrings(
 
 object StringsProvider {
     private val tr = AppStrings(
-        tabHome = "Ana Sayfa",
+        tabHome = "Bağlantı",
         tabProfiles = "Profiller",
         tabSettings = "Ayarlar",
         tabLogs = "Günlük",
-        appTagline = "Açık Kaynak DPI Bypass • Minimum Ping",
+        appTagline = "AMOLED Yerel DPI Bypass • Sıfır Hız Kaybı",
         statusActive = "AKTİF",
         statusConnecting = "BAĞLANIYOR",
         statusStopping = "DURDURULUYOR",
@@ -206,11 +206,11 @@ object StringsProvider {
     )
 
     private val en = AppStrings(
-        tabHome = "Home",
+        tabHome = "Connect",
         tabProfiles = "Profiles",
         tabSettings = "Settings",
         tabLogs = "Logs",
-        appTagline = "Open-Source DPI Bypass • Minimum Ping",
+        appTagline = "AMOLED Local DPI Bypass • Zero Speed Loss",
         statusActive = "ACTIVE",
         statusConnecting = "CONNECTING",
         statusStopping = "STOPPING",

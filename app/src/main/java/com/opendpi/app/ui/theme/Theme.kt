@@ -21,67 +21,86 @@ data class OpenDpiPalette(
     val background: Color,
     val surfaceCard: Color,
     val surfaceCardVariant: Color,
+    val chromeGlass: Color,
+    val hairline: Color,
     val borderSubtle: Color,
     val textPrimary: Color,
     val textSecondary: Color,
+    val textTertiary: Color,
     val emeraldPrimary: Color,
     val emeraldGlow: Color,
     val emeraldContainer: Color,
     val skyAccent: Color,
     val amberWarning: Color,
     val roseError: Color,
-    val logBackground: Color
+    val logBackground: Color,
+    val isDark: Boolean
 )
 
-val DarkPalette = OpenDpiPalette(
-    background = Color(0xFF0B1220),
-    surfaceCard = Color(0xFF131D31),
-    surfaceCardVariant = Color(0xFF1B2842),
-    borderSubtle = Color(0xFF23324D),
-    textPrimary = Color(0xFFF1F5F9),
-    textSecondary = Color(0xFF94A3B8),
-    emeraldPrimary = Color(0xFF10B981),
-    emeraldGlow = Color(0xFF34D399),
-    emeraldContainer = Color(0xFF064E3B),
-    skyAccent = Color(0xFF38BDF8),
-    amberWarning = Color(0xFFF59E0B),
-    roseError = Color(0xFFEF4444),
-    logBackground = Color(0xFF070C16)
+/**
+ * Pure AMOLED Pitch-Black (#000000) OLED palette guided by Apple HIG dark material hierarchy:
+ * - Level 0 canvas: #000000 (OLED pixels off, infinite contrast)
+ * - Level 1 grouped surface: #0E0E10 with subtle specular hairline
+ * - Level 2 inner interactive control: #18181C
+ * - Semantic Apple dark-mode accents (#30D158 green, #0A84FF blue, #FF9F0A amber, #FF453A red)
+ */
+val AmoledDarkPalette = OpenDpiPalette(
+    background = Color(0xFF000000),
+    surfaceCard = Color(0xFF0E0E10),
+    surfaceCardVariant = Color(0xFF18181C),
+    chromeGlass = Color(0xE0111114),
+    hairline = Color(0x1AFFFFFF),
+    borderSubtle = Color(0xFF222226),
+    textPrimary = Color(0xFFFFFFFF),
+    textSecondary = Color(0xFF8E8E93),
+    textTertiary = Color(0xFF636366),
+    emeraldPrimary = Color(0xFF30D158),
+    emeraldGlow = Color(0xFF34E065),
+    emeraldContainer = Color(0xFF072812),
+    skyAccent = Color(0xFF0A84FF),
+    amberWarning = Color(0xFFFF9F0A),
+    roseError = Color(0xFFFF453A),
+    logBackground = Color(0xFF060608),
+    isDark = true
 )
 
 val LightPalette = OpenDpiPalette(
-    background = Color(0xFFF4F7FB),
+    background = Color(0xFFF2F2F7),
     surfaceCard = Color(0xFFFFFFFF),
-    surfaceCardVariant = Color(0xFFEAF0F8),
-    borderSubtle = Color(0xFFD5DFEC),
-    textPrimary = Color(0xFF0F172A),
-    textSecondary = Color(0xFF475569),
-    emeraldPrimary = Color(0xFF059669),
-    emeraldGlow = Color(0xFF047857),
-    emeraldContainer = Color(0xFFD1FAE5),
-    skyAccent = Color(0xFF0284C7),
+    surfaceCardVariant = Color(0xFFE5E5EA),
+    chromeGlass = Color(0xEBFFFFFF),
+    hairline = Color(0x14000000),
+    borderSubtle = Color(0xFFD1D1D6),
+    textPrimary = Color(0xFF000000),
+    textSecondary = Color(0xFF6C6C70),
+    textTertiary = Color(0xFF8E8E93),
+    emeraldPrimary = Color(0xFF248A3D),
+    emeraldGlow = Color(0xFF1F7A35),
+    emeraldContainer = Color(0xFFD8F8E1),
+    skyAccent = Color(0xFF007AFF),
     amberWarning = Color(0xFFD97706),
-    roseError = Color(0xFFDC2626),
-    logBackground = Color(0xFF0F172A)
+    roseError = Color(0xFFD70015),
+    logBackground = Color(0xFF0E0E10),
+    isDark = false
 )
 
-val LocalOpenDpiPalette = staticCompositionLocalOf { DarkPalette }
+val LocalOpenDpiPalette = staticCompositionLocalOf { AmoledDarkPalette }
 
-private val OpenDpiDarkScheme = darkColorScheme(
-    primary = DarkPalette.emeraldPrimary,
-    onPrimary = Color(0xFF042F2E),
-    primaryContainer = DarkPalette.emeraldContainer,
-    onPrimaryContainer = Color(0xFFA7F3D0),
-    secondary = DarkPalette.skyAccent,
-    onSecondary = Color(0xFF082F49),
-    background = DarkPalette.background,
-    onBackground = DarkPalette.textPrimary,
-    surface = DarkPalette.surfaceCard,
-    onSurface = DarkPalette.textPrimary,
-    surfaceVariant = DarkPalette.surfaceCardVariant,
-    onSurfaceVariant = DarkPalette.textSecondary,
-    outline = DarkPalette.borderSubtle,
-    error = DarkPalette.roseError,
+private val OpenDpiAmoledScheme = darkColorScheme(
+    primary = AmoledDarkPalette.emeraldPrimary,
+    onPrimary = Color(0xFF001C08),
+    primaryContainer = AmoledDarkPalette.emeraldContainer,
+    onPrimaryContainer = Color(0xFFB6F7C7),
+    secondary = AmoledDarkPalette.skyAccent,
+    onSecondary = Color.White,
+    background = AmoledDarkPalette.background,
+    onBackground = AmoledDarkPalette.textPrimary,
+    surface = AmoledDarkPalette.surfaceCard,
+    onSurface = AmoledDarkPalette.textPrimary,
+    surfaceVariant = AmoledDarkPalette.surfaceCardVariant,
+    onSurfaceVariant = AmoledDarkPalette.textSecondary,
+    outline = AmoledDarkPalette.borderSubtle,
+    error = AmoledDarkPalette.roseError,
     onError = Color.White
 )
 
@@ -89,7 +108,7 @@ private val OpenDpiLightScheme = lightColorScheme(
     primary = LightPalette.emeraldPrimary,
     onPrimary = Color.White,
     primaryContainer = LightPalette.emeraldContainer,
-    onPrimaryContainer = Color(0xFF064E3B),
+    onPrimaryContainer = Color(0xFF063A14),
     secondary = LightPalette.skyAccent,
     onSecondary = Color.White,
     background = LightPalette.background,
@@ -103,32 +122,67 @@ private val OpenDpiLightScheme = lightColorScheme(
     onError = Color.White
 )
 
+/**
+ * Optical typography hierarchy following Apple UI Typography (WWDC 2020):
+ * - Tight negative tracking & tight leading on large display/headlines
+ * - Neutral tracking & comfortable leading on body text
+ * - Subtle positive tracking on small labels/captions for crisp OLED legibility
+ */
 private val OpenDpiTypography = Typography(
-    headlineLarge = TextStyle(
+    displaySmall = TextStyle(
+        fontFamily = FontFamily.Default,
         fontWeight = FontWeight.Bold,
-        fontSize = 26.sp,
-        letterSpacing = (-0.5).sp
+        fontSize = 32.sp,
+        lineHeight = 36.sp,
+        letterSpacing = (-0.8).sp
+    ),
+    headlineLarge = TextStyle(
+        fontFamily = FontFamily.Default,
+        fontWeight = FontWeight.Bold,
+        fontSize = 28.sp,
+        lineHeight = 33.sp,
+        letterSpacing = (-0.6).sp
     ),
     titleLarge = TextStyle(
+        fontFamily = FontFamily.Default,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 19.sp
+        fontSize = 20.sp,
+        lineHeight = 25.sp,
+        letterSpacing = (-0.35).sp
     ),
     titleMedium = TextStyle(
+        fontFamily = FontFamily.Default,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 16.sp
+        fontSize = 16.sp,
+        lineHeight = 21.sp,
+        letterSpacing = (-0.2).sp
     ),
     bodyMedium = TextStyle(
-        fontSize = 14.sp,
-        lineHeight = 20.sp
+        fontFamily = FontFamily.Default,
+        fontWeight = FontWeight.Normal,
+        fontSize = 15.sp,
+        lineHeight = 21.sp,
+        letterSpacing = 0.sp
     ),
     labelMedium = TextStyle(
+        fontFamily = FontFamily.Default,
         fontWeight = FontWeight.Medium,
-        fontSize = 12.sp
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        letterSpacing = 0.15.sp
+    ),
+    labelSmall = TextStyle(
+        fontFamily = FontFamily.Default,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 11.sp,
+        lineHeight = 14.sp,
+        letterSpacing = 0.5.sp
     ),
     bodySmall = TextStyle(
         fontFamily = FontFamily.Monospace,
         fontSize = 12.sp,
-        lineHeight = 16.sp
+        lineHeight = 17.sp,
+        letterSpacing = 0.sp
     )
 )
 
@@ -142,8 +196,8 @@ fun OpenDpiTheme(
         ThemeMode.LIGHT -> false
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
     }
-    val palette = if (useDark) DarkPalette else LightPalette
-    val scheme = if (useDark) OpenDpiDarkScheme else OpenDpiLightScheme
+    val palette = if (useDark) AmoledDarkPalette else LightPalette
+    val scheme = if (useDark) OpenDpiAmoledScheme else OpenDpiLightScheme
 
     CompositionLocalProvider(LocalOpenDpiPalette provides palette) {
         MaterialTheme(

@@ -580,7 +580,8 @@ class OpenDpiVpnService : VpnService() {
 
         private const val CHANNEL_ID = "opendpi_vpn_channel"
         private const val NOTIFICATION_ID = 1001
-        private const val TUN_MTU = 8500
+        // 1420 bytes avoids IP fragmentation on PPPoE Fiber & 4.5G/5G LTE, preventing UDP gaming ping spikes
+        private const val TUN_MTU = 1420
         private const val TUN_IPV4_ADDRESS = "198.18.0.1"
         private const val TUN_IPV6_ADDRESS = "fc00::1"
         const val VIRTUAL_DNS_IPV4 = "198.18.0.2"

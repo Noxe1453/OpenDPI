@@ -58,7 +58,7 @@ object ConfigSerializer {
 
         val dnsProviderId = extractString(trimmed, "dnsProviderId")
             ?.takeIf { id -> DnsProviders.all.any { it.id == id } }
-            ?: DnsProviders.ID_CLOUDFLARE
+            ?: DnsProviders.ID_GOOGLE
 
         val splitMode = extractString(trimmed, "splitTunnelMode")
             ?.let { runCatching { SplitTunnelMode.valueOf(it) }.getOrNull() }

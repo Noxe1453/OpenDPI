@@ -22,14 +22,14 @@ object DpiProfiles {
         DpiProfile(
             id = ID_SMART_AUTO,
             name = "Otomatik Akıllı (Önerilen • Düşük Ping)",
-            subtitle = "0 ms ek gecikmeli TLS bölme ile başlar, gerekirse kademeli OOB/Disorder/Fake'e geçer",
-            args = "-r 1+s -M h,d,r -a 1 -A t,r,s -o 1 -r 1+s -M h,d,r -a 2 -A t,r,s -d 1 -r 1+s -M h,d,r -a 2 -A t,r,s -f -1 -t 5 -n www.google.com -r 1+s -a 2"
+            subtitle = "0 ms ek gecikmeli TLS bölme + oyun UDP'sine dokunmaz, gerekirse otomatik fallback",
+            args = "-r 1+s -M h,d,r -A t,r,s -o 1 -r 1+s -M h,d,r -A t,r,s -d 1 -r 1+s -M h,d,r -A t,r,s -f -1 -t 5 -n www.google.com -r 1+s"
         ),
         DpiProfile(
             id = ID_GAMING_LOW_PING,
             name = "Oyun & Ultra Düşük Ping (Roblox / Discord)",
-            subtitle = "0 ms ek gecikmeli TLS bölme + minimum UDP jitter (gerekirse otomatik fallback)",
-            args = "-r 1+s -M h,r -a 1 -A t,r,s -s 1+s -r 1+s -a 1 -A t,r,s -o 1 -r 1+s -a 1"
+            subtitle = "Sıfır UDP müdahalesi (saf oyun pingi) + 0 ms TLS bölme",
+            args = "-r 1+s -M h,r -A t,r,s -s 1+s -r 1+s -A t,r,s -o 1 -r 1+s"
         ),
         DpiProfile(
             id = ID_TURK_TELEKOM,

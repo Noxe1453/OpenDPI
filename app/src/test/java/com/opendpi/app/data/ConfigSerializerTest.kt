@@ -60,6 +60,6 @@ class ConfigSerializerTest {
         assertTrue(result.isSuccess)
         val settings = result.getOrThrow()
         assertEquals(DpiProfiles.ID_SMART_AUTO, settings.selectedProfileId)
-        assertEquals(DnsProviders.ID_CLOUDFLARE, settings.dnsProviderId)
+        assertEquals(DnsProviders.ID_GOOGLE, settings.dnsProviderId)
     }
 }

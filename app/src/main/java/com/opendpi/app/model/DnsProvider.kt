@@ -21,18 +21,18 @@ object DnsProviders {
      */
     val all: List<DnsProvider> = listOf(
         DnsProvider(
-            id = ID_CLOUDFLARE,
-            name = "Cloudflare (1.1.1.1)",
-            subtitle = "En düşük gecikme, şifreli DoH",
-            dohUrl = "https://1.1.1.1/dns-query",
-            fallbackPlainIp = "1.1.1.1"
-        ),
-        DnsProvider(
             id = ID_GOOGLE,
-            name = "Google DNS (8.8.8.8)",
-            subtitle = "Yüksek kararlılık, şifreli DoH",
+            name = "Google DNS (8.8.8.8) • Oyun Önerilen",
+            subtitle = "ECS destekli — Roblox ve oyunları en yakın sunucuya bağlar",
             dohUrl = "https://8.8.8.8/dns-query",
             fallbackPlainIp = "8.8.8.8"
+        ),
+        DnsProvider(
+            id = ID_CLOUDFLARE,
+            name = "Cloudflare (1.1.1.1)",
+            subtitle = "Yüksek gizlilik (ECS yok, bazı oyunlarda ping artabilir)",
+            dohUrl = "https://1.1.1.1/dns-query",
+            fallbackPlainIp = "1.1.1.1"
         ),
         DnsProvider(
             id = ID_QUAD9,
@@ -52,8 +52,8 @@ object DnsProviders {
             id = ID_CUSTOM,
             name = "Özel DoH Sunucusu",
             subtitle = "NextDNS, ControlD, Mullvad veya kendi HTTPS DNS adresin",
-            dohUrl = "https://1.1.1.1/dns-query",
-            fallbackPlainIp = "1.1.1.1",
+            dohUrl = "https://8.8.8.8/dns-query",
+            fallbackPlainIp = "8.8.8.8",
             isCustom = true
         )
     )

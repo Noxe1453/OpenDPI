@@ -47,7 +47,7 @@ class DiagnosticsTesterTest {
             DnsProviders.resolveEffectiveUrl(DnsProviders.ID_CUSTOM, "  https://dns.nextdns.io/test  ")
         )
         assertEquals(
-            "https://1.1.1.1/dns-query",
+            "https://8.8.8.8/dns-query",
             DnsProviders.resolveEffectiveUrl(DnsProviders.ID_CUSTOM, "http://insecure.example")
         )
         assertEquals(

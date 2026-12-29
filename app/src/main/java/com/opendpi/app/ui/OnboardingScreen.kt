@@ -4,6 +4,10 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -61,6 +65,8 @@ import com.opendpi.app.model.AppLanguage
 import com.opendpi.app.model.AppSettings
 import com.opendpi.app.model.DpiProfiles
 import com.opendpi.app.model.ProfileTestResult
+import com.opendpi.app.ui.components.AppleSprings
+import com.opendpi.app.ui.components.applePressFeedback
 import com.opendpi.app.ui.theme.LocalOpenDpiPalette
 
 @Composable
@@ -97,10 +103,15 @@ fun OnboardingScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     repeat(3) { idx ->
                         val active = idx == step
+                        val dotWidth by animateDpAsState(
+                            targetValue = if (active) 28.dp else 8.dp,
+                            animationSpec = AppleSprings.crisp(),
+                            label = "dotWidth"
+                        )
                         Box(
                             modifier = Modifier
                                 .height(8.dp)
-                                .width(if (active) 28.dp else 8.dp)
+                                .width(dotWidth)
                                 .clip(CircleShape)
                                 .background(
                                     if (active) palette.emeraldPrimary else palette.borderSubtle
@@ -124,7 +135,14 @@ fun OnboardingScreen(
                     .verticalScroll(rememberScrollState()),
                 contentAlignment = Alignment.Center
             ) {
-                AnimatedContent(targetState = step, label = "onboardingStep") { currentStep ->
+                AnimatedContent(
+                    targetState = step,
+                    transitionSpec = {
+                        fadeIn(animationSpec = AppleSprings.crisp()) togetherWith
+                            fadeOut(animationSpec = AppleSprings.crisp())
+                    },
+                    label = "onboardingStep"
+                ) { currentStep ->
                     when (currentStep) {
                         0 -> WelcomeStep(
                             isTr = isTr,
@@ -169,8 +187,9 @@ fun OnboardingScreen(
                             onClick = { step++ },
                             modifier = Modifier
                                 .weight(if (step > 0) 1.5f else 1f)
-                                .height(52.dp),
-                            shape = RoundedCornerShape(14.dp)
+                                .height(52.dp)
+                                .applePressFeedback(pressedScale = 0.96f, hapticOnPress = true),
+                            shape = RoundedCornerShape(16.dp)
                         ) {
                             Text(
                                 text = if (isTr) "Devam Et" else "Continue",
@@ -184,8 +203,9 @@ fun OnboardingScreen(
                         enabled = !isTestingProfiles,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(54.dp),
-                        shape = RoundedCornerShape(14.dp)
+                            .height(54.dp)
+                            .applePressFeedback(pressedScale = 0.96f, hapticOnPress = true),
+                        shape = RoundedCornerShape(16.dp)
                     ) {
                         Text(
                             text = if (isTr) "Kurulumu Tamamla ve Başlat" else "Finish & Start OpenDPI",

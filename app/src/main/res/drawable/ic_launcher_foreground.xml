@@ -4,16 +4,30 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+
+    <!-- Subtle OLED depth ring -->
     <path
-        android:fillColor="#0F172A"
-        android:pathData="M0,0h108v108h-108z" />
+        android:fillColor="#0E0E10"
+        android:pathData="M54,18 A36,36 0 1,1 53.99,18 Z" />
+
+    <!-- Left arc of split "Open" portal ring (OLED Emerald #30D158) -->
     <path
-        android:fillColor="#10B981"
-        android:pathData="M54,18 L26,30 V52 C26,71 38,87 54,92 C70,87 82,71 82,52 V30 Z" />
+        android:fillColor="#00000000"
+        android:pathData="M48,26 A28.5,28.5 0 1,0 48,82"
+        android:strokeWidth="7.5"
+        android:strokeColor="#30D158"
+        android:strokeLineCap="round" />
+
+    <!-- Right split arc (Crisp pure white, offset slightly to symbolize DPI packet split) -->
     <path
-        android:fillColor="#0F172A"
-        android:pathData="M54,26 L33,35 V52 C33,67 42,79 54,84 C66,79 75,67 75,52 V35 Z" />
+        android:fillColor="#00000000"
+        android:pathData="M61,27 A28.5,28.5 0 0,1 61,81"
+        android:strokeWidth="7.5"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round" />
+
+    <!-- Central zero-latency beam passing cleanly through the split barrier -->
     <path
-        android:fillColor="#34D399"
-        android:pathData="M49,64 L39,54 L43.5,49.5 L49,55 L64.5,39.5 L69,44 Z" />
+        android:fillColor="#30D158"
+        android:pathData="M42,50.5 L60,50.5 L60,44.5 L72,54 L60,63.5 L60,57.5 L42,57.5 Z" />
 </vector>
