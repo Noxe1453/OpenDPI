@@ -122,6 +122,8 @@ data class AppSettings(
     val appTriggerEnabled: Boolean = false,
     val appTriggerAutoStop: Boolean = false,
     val appTriggerPackages: Set<String> = emptySet(),
+    val trustedWifiEnabled: Boolean = false,
+    val trustedWifiSsids: Set<String> = emptySet(),
     val ipv6Enabled: Boolean = false,
     val autoStartOnBoot: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.DARK,

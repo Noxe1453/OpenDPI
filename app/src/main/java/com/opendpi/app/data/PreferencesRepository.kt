@@ -41,6 +41,8 @@ class PreferencesRepository(private val context: Context) {
         val APP_TRIGGER_ENABLED = booleanPreferencesKey("app_trigger_enabled")
         val APP_TRIGGER_AUTO_STOP = booleanPreferencesKey("app_trigger_auto_stop")
         val APP_TRIGGER_PACKAGES = stringSetPreferencesKey("app_trigger_packages")
+        val TRUSTED_WIFI_ENABLED = booleanPreferencesKey("trusted_wifi_enabled")
+        val TRUSTED_WIFI_SSIDS = stringSetPreferencesKey("trusted_wifi_ssids")
         val IPV6_ENABLED = booleanPreferencesKey("ipv6_enabled")
         val AUTO_START_ON_BOOT = booleanPreferencesKey("auto_start_on_boot")
         val THEME_MODE = stringPreferencesKey("theme_mode")
@@ -83,6 +85,8 @@ class PreferencesRepository(private val context: Context) {
             appTriggerEnabled = prefs[Keys.APP_TRIGGER_ENABLED] ?: false,
             appTriggerAutoStop = prefs[Keys.APP_TRIGGER_AUTO_STOP] ?: false,
             appTriggerPackages = prefs[Keys.APP_TRIGGER_PACKAGES] ?: emptySet(),
+            trustedWifiEnabled = prefs[Keys.TRUSTED_WIFI_ENABLED] ?: false,
+            trustedWifiSsids = prefs[Keys.TRUSTED_WIFI_SSIDS] ?: emptySet(),
             ipv6Enabled = prefs[Keys.IPV6_ENABLED] ?: false,
             autoStartOnBoot = prefs[Keys.AUTO_START_ON_BOOT] ?: false,
             themeMode = themeMode,
@@ -204,6 +208,28 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setAppTriggerPackages(packages: Set<String>) {
         context.dataStore.edit { it[Keys.APP_TRIGGER_PACKAGES] = packages }
+    }
+
+    suspend fun setTrustedWifiEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.TRUSTED_WIFI_ENABLED] = enabled }
+    }
+
+    suspend fun addTrustedWifiSsid(rawSsid: String): Boolean {
+        val norm = com.opendpi.app.vpn.WifiSsidHelper.normalizeSsid(rawSsid) ?: return false
+        context.dataStore.edit { prefs ->
+            val current = (prefs[Keys.TRUSTED_WIFI_SSIDS] ?: emptySet()).toMutableSet()
+            current.add(norm)
+            prefs[Keys.TRUSTED_WIFI_SSIDS] = current
+        }
+        return true
+    }
+
+    suspend fun removeTrustedWifiSsid(ssid: String) {
+        context.dataStore.edit { prefs ->
+            val current = (prefs[Keys.TRUSTED_WIFI_SSIDS] ?: emptySet()).toMutableSet()
+            current.remove(ssid)
+            prefs[Keys.TRUSTED_WIFI_SSIDS] = current
+        }
     }
 
     suspend fun setIpv6Enabled(enabled: Boolean) {

@@ -1,10 +1,13 @@
 package com.opendpi.app.ui
 
+import android.Manifest
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -174,6 +177,8 @@ fun OpenDpiApp(
     val pingHistory by viewModel.pingHistory.collectAsState()
     val rxHistory by viewModel.rxHistory.collectAsState()
     val usageAccessGranted by viewModel.usageAccessGranted.collectAsState()
+    val locationPermissionGranted by viewModel.locationPermissionGranted.collectAsState()
+    val currentWifiSsid by viewModel.currentWifiSsid.collectAsState()
     val testResults by viewModel.testResults.collectAsState()
     val isTesting by viewModel.isTestingProfiles.collectAsState()
     val diagnosticResults by viewModel.diagnosticResults.collectAsState()
@@ -336,8 +341,11 @@ fun OpenDpiApp(
                     isBenchmarkingDns = isBenchmarkingDns,
                     batteryExempt = batteryExempt,
                     usageAccessGranted = usageAccessGranted,
+                    locationPermissionGranted = locationPermissionGranted,
+                    currentWifiSsid = currentWifiSsid,
                     onRefreshBattery = viewModel::refreshBatteryExemption,
                     onRefreshUsageAccess = viewModel::refreshUsageAccess,
+                    onRefreshWifiState = viewModel::refreshWifiState,
                     onLoadApps = viewModel::loadInstalledAppsIfNeeded,
                     onThemeChange = viewModel::setThemeMode,
                     onSkinChange = viewModel::setAccentSkin,
@@ -361,6 +369,10 @@ fun OpenDpiApp(
                     onToggleTriggerPackage = viewModel::toggleAppTriggerPackage,
                     onSelectPopularTriggerApps = viewModel::selectPopularTriggerApps,
                     onClearTriggerApps = viewModel::clearTriggerApps,
+                    onTrustedWifiToggle = viewModel::setTrustedWifiEnabled,
+                    onAddTrustedWifi = viewModel::addTrustedWifiSsid,
+                    onRemoveTrustedWifi = viewModel::removeTrustedWifiSsid,
+                    onAddCurrentWifi = viewModel::addCurrentWifiToTrusted,
                     onIpv6Toggle = viewModel::setIpv6Enabled,
                     onAutoStartToggle = viewModel::setAutoStartOnBoot,
                     onReopenOnboarding = { viewModel.setOnboardingCompleted(false) },
@@ -1866,8 +1878,11 @@ private fun SettingsScreen(
     isBenchmarkingDns: Boolean,
     batteryExempt: Boolean,
     usageAccessGranted: Boolean,
+    locationPermissionGranted: Boolean,
+    currentWifiSsid: String?,
     onRefreshBattery: () -> Unit,
     onRefreshUsageAccess: () -> Unit,
+    onRefreshWifiState: () -> Unit,
     onLoadApps: () -> Unit,
     onThemeChange: (ThemeMode) -> Unit,
     onSkinChange: (AccentSkin) -> Unit,
@@ -1891,6 +1906,10 @@ private fun SettingsScreen(
     onToggleTriggerPackage: (String) -> Unit,
     onSelectPopularTriggerApps: () -> Unit,
     onClearTriggerApps: () -> Unit,
+    onTrustedWifiToggle: (Boolean) -> Unit,
+    onAddTrustedWifi: (String) -> Unit,
+    onRemoveTrustedWifi: (String) -> Unit,
+    onAddCurrentWifi: () -> Unit,
     onIpv6Toggle: (Boolean) -> Unit,
     onAutoStartToggle: (Boolean) -> Unit,
     onReopenOnboarding: () -> Unit,
@@ -1913,13 +1932,21 @@ private fun SettingsScreen(
     var customDohDraft by remember(settings.customDohUrl) { mutableStateOf(settings.customDohUrl) }
     var newExcludedDomain by remember { mutableStateOf("") }
     var newBlockedDomain by remember { mutableStateOf("") }
+    var newTrustedSsid by remember { mutableStateOf("") }
     var showImportDialog by remember { mutableStateOf(false) }
     var showQrShareDialog by remember { mutableStateOf(false) }
     var importText by remember { mutableStateOf("") }
 
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        onRefreshWifiState()
+    }
+
     LaunchedEffect(Unit) {
         onRefreshBattery()
         onRefreshUsageAccess()
+        onRefreshWifiState()
     }
 
     LaunchedEffect(appPickerMode) {
@@ -2663,6 +2690,135 @@ private fun SettingsScreen(
                                 text = if (isTr) "Tetikleyici Uygulamaları Seç (${settings.appTriggerPackages.size})" else "Pick Trigger Apps (${settings.appTriggerPackages.size})",
                                 fontWeight = FontWeight.Bold
                             )
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = palette.borderHairline, modifier = Modifier.padding(vertical = 8.dp))
+
+                // 6. Zero-cost Trusted Wi-Fi Auto-Pause Rules
+                AccordionRow(
+                    icon = Icons.Rounded.Wifi,
+                    iconTint = palette.statusInfo,
+                    title = if (isTr) "Güvenilir Wi-Fi (Oto Duraklat)" else "Trusted Wi-Fi (Auto-Pause)",
+                    badge = if (settings.trustedWifiEnabled) {
+                        "${settings.trustedWifiSsids.size} ${if (isTr) "ağ" else "nets"}"
+                    } else {
+                        if (isTr) "Kapalı" else "Off"
+                    },
+                    expanded = expandedSection == "trusted_wifi",
+                    onToggle = {
+                        onRefreshWifiState()
+                        expandedSection = if (expandedSection == "trusted_wifi") null else "trusted_wifi"
+                    }
+                ) {
+                    if (!locationPermissionGranted) {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 10.dp),
+                            color = palette.statusWarning.copy(alpha = 0.12f),
+                            border = BorderStroke(0.75.dp, palette.statusWarning.copy(alpha = 0.45f)),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (isTr) "Wi-Fi Adı İçin Konum İzni" else "Location Permission for SSID",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = palette.textPrimary
+                                    )
+                                    Text(
+                                        text = if (isTr) "Android yalnızca bağlı Wi-Fi adını okumak için konum izni ister; konum hiçbir yere gönderilmez." else "Android requires location access solely to read the active Wi-Fi name.",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = palette.textSecondary
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                OutlinedButton(
+                                    onClick = {
+                                        locationPermissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Text(if (isTr) "İzin Ver" else "Allow", fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
+
+                    SettingSwitchRow(
+                        title = if (isTr) "Güvenilir Wi-Fi'de Otomatik Duraklat" else "Auto-Pause on Trusted Wi-Fi",
+                        subtitle = if (isTr) "Seçtiğin sansürsüz Wi-Fi ağına bağlanınca OpenDPI otomatik duraklatılır (sıfır ek pil yükü)" else "Pauses OpenDPI automatically when joining a trusted Wi-Fi",
+                        checked = settings.trustedWifiEnabled,
+                        onCheckedChange = onTrustedWifiToggle
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = newTrustedSsid,
+                            onValueChange = { newTrustedSsid = it },
+                            placeholder = { Text(if (isTr) "Wi-Fi adı (SSID)" else "Wi-Fi name (SSID)", fontSize = 12.sp) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                if (newTrustedSsid.isNotBlank()) {
+                                    onAddTrustedWifi(newTrustedSsid)
+                                    newTrustedSsid = ""
+                                }
+                            },
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text(strings.addBtn)
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+                    FilterChip(
+                        selected = false,
+                        onClick = {
+                            if (!locationPermissionGranted) {
+                                locationPermissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+                            } else {
+                                onAddCurrentWifi()
+                            }
+                        },
+                        label = {
+                            Text(
+                                text = if (currentWifiSsid != null) {
+                                    if (isTr) "+ Mevcut Wi-Fi ($currentWifiSsid)" else "+ Current Wi-Fi ($currentWifiSsid)"
+                                } else {
+                                    if (isTr) "+ Mevcut Wi-Fi'yi Ekle" else "+ Add Current Wi-Fi"
+                                },
+                                fontSize = 12.sp
+                            )
+                        }
+                    )
+
+                    if (settings.trustedWifiSsids.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            settings.trustedWifiSsids.sorted().forEach { ssid ->
+                                InputChip(
+                                    selected = false,
+                                    onClick = { onRemoveTrustedWifi(ssid) },
+                                    label = { Text(ssid, fontSize = 12.sp) },
+                                    trailingIcon = { Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(14.dp)) }
+                                )
+                            }
                         }
                     }
                 }

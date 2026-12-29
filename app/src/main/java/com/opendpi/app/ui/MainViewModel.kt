@@ -34,6 +34,7 @@ import com.opendpi.app.vpn.OpenDpiVpnService
 import com.opendpi.app.vpn.ProfileTester
 import com.opendpi.app.vpn.VpnRuntimeState
 import com.opendpi.app.vpn.VpnStateManager
+import com.opendpi.app.vpn.WifiSsidHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -85,8 +86,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _usageAccessGranted = MutableStateFlow(AppTriggerService.hasUsageStatsPermission(application))
     val usageAccessGranted: StateFlow<Boolean> = _usageAccessGranted.asStateFlow()
 
+    private val _locationPermissionGranted = MutableStateFlow(WifiSsidHelper.hasLocationPermission(application))
+    val locationPermissionGranted: StateFlow<Boolean> = _locationPermissionGranted.asStateFlow()
+
+    private val _currentWifiSsid = MutableStateFlow(WifiSsidHelper.getCurrentWifiSsid(application))
+    val currentWifiSsid: StateFlow<String?> = _currentWifiSsid.asStateFlow()
+
     fun refreshUsageAccess() {
         _usageAccessGranted.value = AppTriggerService.hasUsageStatsPermission(getApplication())
+    }
+
+    fun refreshWifiState() {
+        val app = getApplication<Application>()
+        _locationPermissionGranted.value = WifiSsidHelper.hasLocationPermission(app)
+        _currentWifiSsid.value = WifiSsidHelper.getCurrentWifiSsid(app)
     }
 
     fun clearDnsQueries() {
@@ -340,6 +353,44 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repo.setAppTriggerPackages(emptySet())
             AppTriggerService.sync(getApplication(), false, false)
+        }
+    }
+
+    fun setTrustedWifiEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repo.setTrustedWifiEnabled(enabled)
+        }
+    }
+
+    fun addTrustedWifiSsid(ssid: String) {
+        viewModelScope.launch {
+            if (repo.addTrustedWifiSsid(ssid)) {
+                _statusBanner.value = if (settings.value.appLanguage == AppLanguage.TR) {
+                    "Güvenilir Wi-Fi eklendi: ${ssid.trim()}"
+                } else "Trusted Wi-Fi added: ${ssid.trim()}"
+            } else {
+                _statusBanner.value = if (settings.value.appLanguage == AppLanguage.TR) {
+                    "Geçerli bir Wi-Fi adı girin."
+                } else "Enter a valid Wi-Fi SSID."
+            }
+        }
+    }
+
+    fun removeTrustedWifiSsid(ssid: String) {
+        viewModelScope.launch {
+            repo.removeTrustedWifiSsid(ssid)
+        }
+    }
+
+    fun addCurrentWifiToTrusted() {
+        refreshWifiState()
+        val ssid = _currentWifiSsid.value
+        if (ssid != null) {
+            addTrustedWifiSsid(ssid)
+        } else {
+            _statusBanner.value = if (settings.value.appLanguage == AppLanguage.TR) {
+                "Wi-Fi adı okunamadı. Wi-Fi bağlı ve Konum açık olmalı."
+            } else "Could not read Wi-Fi SSID. Ensure Wi-Fi and Location are on."
         }
     }
 

@@ -71,6 +71,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         viewModel.refreshBatteryExemption()
         viewModel.refreshUsageAccess()
+        viewModel.refreshWifiState()
     }
 
     override fun onNewIntent(intent: Intent) {

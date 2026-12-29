@@ -62,6 +62,7 @@ class OpenDpiVpnService : VpnService() {
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var resilienceReceiver: BroadcastReceiver? = null
     private var lastNetworkKind: NetworkKind = NetworkKind.OTHER
+    private var lastWifiSsid: String? = null
     private var lastResilienceRefreshMs: Long = 0L
     private var lastDirectUdpActive: Boolean = true
     private var watchdogRestarts = 0
@@ -139,6 +140,7 @@ class OpenDpiVpnService : VpnService() {
         val settings = preferencesRepository.getCurrentSettings()
         val networkKind = detectCurrentNetworkKind()
         lastNetworkKind = networkKind
+        lastWifiSsid = if (networkKind == NetworkKind.WIFI) WifiSsidHelper.getCurrentWifiSsid(this) else null
 
         val targetProfileId = if (settings.separateMobileProfile && networkKind == NetworkKind.CELLULAR) {
             settings.mobileProfileId
@@ -336,23 +338,45 @@ class OpenDpiVpnService : VpnService() {
             .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
             .build()
 
-        val cb = object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) {
-                handleUnderlyingNetworkChange()
-            }
+        val cb = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            object : ConnectivityManager.NetworkCallback(FLAG_INCLUDE_LOCATION_INFO) {
+                override fun onAvailable(network: Network) {
+                    handleUnderlyingNetworkChange(null)
+                }
 
-            override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
-                handleUnderlyingNetworkChange()
-            }
+                override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+                    handleUnderlyingNetworkChange(WifiSsidHelper.extractSsid(networkCapabilities))
+                }
 
-            override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
-                serviceScope.launch {
-                    refreshActiveSession(reason = "IP/Ağ bağlantısı güncellendi", force = false)
+                override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
+                    serviceScope.launch {
+                        refreshActiveSession(reason = "IP/Ağ bağlantısı güncellendi", force = false)
+                    }
+                }
+
+                override fun onLost(network: Network) {
+                    handleUnderlyingNetworkChange(null)
                 }
             }
+        } else {
+            object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    handleUnderlyingNetworkChange(null)
+                }
 
-            override fun onLost(network: Network) {
-                handleUnderlyingNetworkChange()
+                override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+                    handleUnderlyingNetworkChange(WifiSsidHelper.extractSsid(networkCapabilities))
+                }
+
+                override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
+                    serviceScope.launch {
+                        refreshActiveSession(reason = "IP/Ağ bağlantısı güncellendi", force = false)
+                    }
+                }
+
+                override fun onLost(network: Network) {
+                    handleUnderlyingNetworkChange(null)
+                }
             }
         }
         networkCallback = cb
@@ -484,10 +508,29 @@ class OpenDpiVpnService : VpnService() {
         return parts.joinToString(" • ")
     }
 
-    private fun handleUnderlyingNetworkChange() {
+    private fun handleUnderlyingNetworkChange(reportedSsid: String? = null) {
         serviceScope.launch {
             if (VpnStateManager.state.value.status != ConnectionStatus.CONNECTED) return@launch
             val newKind = detectCurrentNetworkKind()
+            val settings = preferencesRepository.getCurrentSettings()
+
+            // Zero-cost Trusted Wi-Fi Auto-Pause check on Wi-Fi transition
+            if (newKind == NetworkKind.WIFI && settings.trustedWifiEnabled && settings.trustedWifiSsids.isNotEmpty()) {
+                val currentSsid = reportedSsid ?: WifiSsidHelper.getCurrentWifiSsid(applicationContext)
+                if (currentSsid != null && !currentSsid.equals(lastWifiSsid, ignoreCase = true)) {
+                    lastWifiSsid = currentSsid
+                    if (WifiSsidHelper.isTrusted(currentSsid, settings.trustedWifiSsids)) {
+                        VpnStateManager.log("Güvenilir Wi-Fi algılandı ($currentSsid) → OpenDPI otomatik duraklatılıyor.")
+                        stopTunnel()
+                        stopForeground(STOP_FOREGROUND_REMOVE)
+                        stopSelf()
+                        return@launch
+                    }
+                }
+            } else if (newKind != NetworkKind.WIFI) {
+                lastWifiSsid = null
+            }
+
             if (newKind == lastNetworkKind) return@launch
 
             val prevKind = lastNetworkKind
@@ -498,7 +541,6 @@ class OpenDpiVpnService : VpnService() {
             // Immediately refresh pooled DoH HTTP/2 sockets so DNS never stalls on the new interface
             dohServer?.refreshConnections()
 
-            val settings = preferencesRepository.getCurrentSettings()
             if (settings.separateMobileProfile) {
                 val desiredProfileId = if (newKind == NetworkKind.CELLULAR) {
                     settings.mobileProfileId
