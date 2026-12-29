@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <android/log.h>
 
@@ -69,6 +70,8 @@ static void free_thread_args(ProxyThreadArgs *args) {
 static void *proxy_thread_main(void *arg) {
     ProxyThreadArgs *targs = (ProxyThreadArgs *)arg;
     signal(SIGPIPE, SIG_IGN);
+    // Elevate thread priority to prevent Android big.LITTLE scheduling jitter on gaming UDP
+    setpriority(PRIO_PROCESS, 0, -10);
 
     int fd = atomic_load_explicit(&g_listen_fd, memory_order_acquire);
     if (fd >= 0) {

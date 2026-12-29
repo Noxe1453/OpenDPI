@@ -505,6 +505,16 @@ static int remote_sock(const union sockaddr_u *src, union sockaddr_u *dst, int t
             return -1;
         }
     }
+    #ifdef __linux__
+    if (type == SOCK_DGRAM) {
+        int buf_sz = 1048576;
+        setsockopt(sfd, SOL_SOCKET, SO_RCVBUF, &buf_sz, sizeof(buf_sz));
+        setsockopt(sfd, SOL_SOCKET, SO_SNDBUF, &buf_sz, sizeof(buf_sz));
+        // IPTOS_LOWDELAY (0x10) prioritizes gaming/voice UDP in Wi-Fi WMM & router queues
+        int tos = 0x10;
+        setsockopt(sfd, IPPROTO_IP, IP_TOS, &tos, sizeof(tos));
+    }
+    #endif
     return sfd;
 }
 
@@ -886,29 +896,35 @@ int on_udp_tunnel(struct poolhd *pool, struct eval *val, int et)
                 LOG(LOG_E, "udp parse error\n");
                 return -1;
             }
-            if (!pair->addr.in.sin_port) {
-                if (should_redirect_dns(&addr)) {
-                    pair->dns_redirected = true;
+            bool is_dns = should_redirect_dns(&addr);
+            union sockaddr_u target_addr = addr;
+            if (is_dns) {
+                memset(&target_addr, 0, sizeof(target_addr));
+                target_addr.in.sin_family = AF_INET;
+                target_addr.in.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+                target_addr.in.sin_port = htons((uint16_t)g_doh_redirect_port);
+            }
+            if (params.baddr.sa.sa_family == AF_INET6) {
+                map_fix(&target_addr, 6);
+            }
+            if (params.baddr.sa.sa_family != target_addr.sa.sa_family) {
+                return -1;
+            }
+            bool dest_changed = !pair->addr.in.sin_port
+                || pair->addr.in.sin_port != target_addr.in.sin_port
+                || !addr_equ(&pair->addr, &target_addr);
+            if (dest_changed) {
+                pair->dns_redirected = is_dns;
+                if (is_dns) {
                     pair->dns_orig_addr = addr;
-                    memset(&addr, 0, sizeof(addr));
-                    addr.in.sin_family = AF_INET;
-                    addr.in.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-                    addr.in.sin_port = htons((uint16_t)g_doh_redirect_port);
-                }
-                if (params.baddr.sa.sa_family == AF_INET6) {
-                    map_fix(&addr, 6);
-                }
-                if (params.baddr.sa.sa_family != addr.sa.sa_family) {
-                    return -1;
                 }
                 LOG(LOG_S, "udp addr: fd=%d, addr=%s:%d\n", 
-                    val->fd, straddr(addr).s, ntohs(addr.in.sin_port));
-                    
-                if (connect(pair->fd, &addr.sa, SA_SIZE(&addr)) < 0) {
+                    val->fd, straddr(target_addr).s, ntohs(target_addr.in.sin_port));
+                if (connect(pair->fd, &target_addr.sa, SA_SIZE(&target_addr)) < 0) {
                     uniperror("connect");
                     return -1;
                 }
-                pair->addr = addr;
+                pair->addr = target_addr;
             }
             if (pair->dns_redirected) {
                 ns = send(pair->fd, data + offs, n - offs, 0);

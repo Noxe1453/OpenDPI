@@ -1007,22 +1007,26 @@ private fun AppleSegmentButton(
         animationSpec = MotionTokens.stateTween(),
         label = "segBg"
     )
-    Box(
+    Surface(
         modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(bg)
-            .applePressFeedback(pressedScale = 0.96f, hapticOnPress = true, onClick = onClick)
-            .padding(vertical = 8.dp),
-        contentAlignment = Alignment.Center
+            .applePressFeedback(pressedScale = 0.96f, hapticOnPress = true, onClick = onClick),
+        shape = RoundedCornerShape(10.dp),
+        color = bg,
+        border = if (selected) BorderStroke(0.75.dp, palette.borderStrong) else null
     ) {
-        Text(
-            text = label,
-            color = if (selected) palette.textPrimary else palette.textSecondary,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        Box(
+            modifier = Modifier.padding(vertical = 8.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = label,
+                color = if (selected) palette.textPrimary else palette.textSecondary,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 

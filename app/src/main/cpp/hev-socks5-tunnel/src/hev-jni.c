@@ -17,6 +17,7 @@
 #include <stdlib.h>
 #include <signal.h>
 #include <string.h>
+#include <sys/resource.h>
 
 #include "hev-main.h"
 
@@ -102,6 +103,7 @@ thread_handler (void *data)
 {
     ThreadData *tdata = data;
 
+    setpriority (PRIO_PROCESS, 0, -10);
     hev_socks5_tunnel_main (tdata->path, tdata->fd);
 
     atomic_store_explicit (&is_running, 0, memory_order_release);
