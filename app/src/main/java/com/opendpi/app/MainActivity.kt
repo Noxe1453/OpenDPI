@@ -1,0 +1,104 @@
+package com.opendpi.app
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.VpnService
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.core.content.ContextCompat
+import com.opendpi.app.model.ConnectionStatus
+import com.opendpi.app.ui.MainViewModel
+import com.opendpi.app.ui.OpenDpiApp
+import com.opendpi.app.ui.theme.OpenDpiTheme
+import com.opendpi.app.vpn.OpenDpiVpnService
+import com.opendpi.app.vpn.VpnStateManager
+
+class MainActivity : ComponentActivity() {
+
+    private val viewModel: MainViewModel by viewModels()
+
+    private val vpnPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == RESULT_OK) {
+            OpenDpiVpnService.start(applicationContext)
+        } else {
+            VpnStateManager.log("VPN izni kullanıcı tarafından reddedildi.", "WARN")
+        }
+    }
+
+    private val notificationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { /* optional notification permission */ }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        requestNotificationPermissionIfNeeded()
+
+        if (intent?.getBooleanExtra(EXTRA_AUTO_START, false) == true) {
+            startVpnWithPermissionCheck()
+        }
+
+        setContent {
+            OpenDpiTheme {
+                OpenDpiApp(
+                    viewModel = viewModel,
+                    onToggleVpn = { toggleVpn() }
+                )
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        viewModel.refreshBatteryExemption()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.getBooleanExtra(EXTRA_AUTO_START, false)) {
+            startVpnWithPermissionCheck()
+        }
+    }
+
+    private fun toggleVpn() {
+        val status = VpnStateManager.state.value.status
+        if (status == ConnectionStatus.CONNECTED || status == ConnectionStatus.CONNECTING) {
+            OpenDpiVpnService.stop(applicationContext)
+        } else {
+            startVpnWithPermissionCheck()
+        }
+    }
+
+    private fun startVpnWithPermissionCheck() {
+        val prepareIntent = VpnService.prepare(this)
+        if (prepareIntent != null) {
+            vpnPermissionLauncher.launch(prepareIntent)
+        } else {
+            OpenDpiVpnService.start(applicationContext)
+        }
+    }
+
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
+
+    companion object {
+        const val EXTRA_AUTO_START = "extra_auto_start"
+    }
+}

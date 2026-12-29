@@ -1,0 +1,130 @@
+package com.opendpi.app.data
+
+import com.opendpi.app.model.AppSettings
+import com.opendpi.app.model.DnsProviders
+import com.opendpi.app.model.DpiProfiles
+import com.opendpi.app.model.SplitTunnelMode
+
+/**
+ * Dependency-free, pure-Kotlin JSON export/import serializer for sharing OpenDPI configs.
+ * Uses pure Kotlin parsing so it works identically on Android runtime and JVM unit tests.
+ */
+object ConfigSerializer {
+
+    fun exportToJson(settings: AppSettings): String {
+        val sb = StringBuilder()
+        sb.appendLine("{")
+        sb.appendLine("""  "format": "opendpi-config-v1",""")
+        sb.appendLine("""  "selectedProfileId": "${escape(settings.selectedProfileId)}",""")
+        sb.appendLine("""  "separateMobileProfile": ${settings.separateMobileProfile},""")
+        sb.appendLine("""  "mobileProfileId": "${escape(settings.mobileProfileId)}",""")
+        sb.appendLine("""  "customProfileArgs": "${escape(settings.customProfileArgs)}",""")
+        sb.appendLine("""  "dohEnabled": ${settings.dohEnabled},""")
+        sb.appendLine("""  "hijackAllDns": ${settings.hijackAllDns},""")
+        sb.appendLine("""  "dnsProviderId": "${escape(settings.dnsProviderId)}",""")
+        sb.appendLine("""  "customDohUrl": "${escape(settings.customDohUrl)}",""")
+        sb.appendLine("""  "splitTunnelMode": "${settings.splitTunnelMode.name}",""")
+        val pkgs = settings.selectedPackages.sorted().joinToString(", ") { "\"${escape(it)}\"" }
+        sb.appendLine("""  "selectedPackages": [$pkgs],""")
+        sb.appendLine("""  "ipv6Enabled": ${settings.ipv6Enabled},""")
+        sb.appendLine("""  "autoStartOnBoot": ${settings.autoStartOnBoot}""")
+        sb.append("}")
+        return sb.toString()
+    }
+
+    fun importFromJson(json: String): Result<AppSettings> = runCatching {
+        val trimmed = json.trim()
+        require(trimmed.startsWith("{") && trimmed.endsWith("}")) {
+            "Geçersiz JSON biçimi."
+        }
+        val format = extractString(trimmed, "format")
+        require(format == null || format.startsWith("opendpi-config")) {
+            "Desteklenmeyen yapılandırma biçimi: $format"
+        }
+
+        val profileId = extractString(trimmed, "selectedProfileId")
+            ?.takeIf { id -> DpiProfiles.presets.any { it.id == id } }
+            ?: DpiProfiles.ID_SMART_AUTO
+
+        val mobileProfileId = extractString(trimmed, "mobileProfileId")
+            ?.takeIf { id -> DpiProfiles.presets.any { it.id == id } }
+            ?: DpiProfiles.ID_TURK_TELEKOM
+
+        val dnsProviderId = extractString(trimmed, "dnsProviderId")
+            ?.takeIf { id -> DnsProviders.all.any { it.id == id } }
+            ?: DnsProviders.ID_CLOUDFLARE
+
+        val splitMode = extractString(trimmed, "splitTunnelMode")
+            ?.let { runCatching { SplitTunnelMode.valueOf(it) }.getOrNull() }
+            ?: SplitTunnelMode.ALL_APPS
+
+        AppSettings(
+            selectedProfileId = profileId,
+            separateMobileProfile = extractBoolean(trimmed, "separateMobileProfile") ?: false,
+            mobileProfileId = mobileProfileId,
+            customProfileArgs = extractString(trimmed, "customProfileArgs") ?: "-r 1+s -o 1 -a 1",
+            dohEnabled = extractBoolean(trimmed, "dohEnabled") ?: true,
+            hijackAllDns = extractBoolean(trimmed, "hijackAllDns") ?: true,
+            dnsProviderId = dnsProviderId,
+            customDohUrl = extractString(trimmed, "customDohUrl") ?: "",
+            splitTunnelMode = splitMode,
+            selectedPackages = extractStringArray(trimmed, "selectedPackages"),
+            ipv6Enabled = extractBoolean(trimmed, "ipv6Enabled") ?: false,
+            autoStartOnBoot = extractBoolean(trimmed, "autoStartOnBoot") ?: false
+        )
+    }
+
+    private fun escape(value: String): String = buildString {
+        for (c in value) {
+            when (c) {
+                '\\' -> append("\\\\")
+                '"' -> append("\\\"")
+                '\n' -> append("\\n")
+                '\r' -> append("\\r")
+                '\t' -> append("\\t")
+                else -> append(c)
+            }
+        }
+    }
+
+    private fun unescape(value: String): String = buildString {
+        var i = 0
+        while (i < value.length) {
+            val c = value[i]
+            if (c == '\\' && i + 1 < value.length) {
+                i++
+                when (value[i]) {
+                    '\\' -> append('\\')
+                    '"' -> append('"')
+                    'n' -> append('\n')
+                    'r' -> append('\r')
+                    't' -> append('\t')
+                    else -> append(value[i])
+                }
+            } else {
+                append(c)
+            }
+            i++
+        }
+    }
+
+    private fun extractString(json: String, key: String): String? {
+        val regex = Regex(""""$key"\s*:\s*"((?:[^"\\]|\\.)*)"""")
+        val match = regex.find(json) ?: return null
+        return unescape(match.groupValues[1])
+    }
+
+    private fun extractBoolean(json: String, key: String): Boolean? {
+        val regex = Regex(""""$key"\s*:\s*(true|false)""")
+        val match = regex.find(json) ?: return null
+        return match.groupValues[1].toBooleanStrict()
+    }
+
+    private fun extractStringArray(json: String, key: String): Set<String> {
+        val regex = Regex(""""$key"\s*:\s*\[([^\]]*)\]""")
+        val match = regex.find(json) ?: return emptySet()
+        val inner = match.groupValues[1]
+        val itemRegex = Regex(""""((?:[^"\\]|\\.)*)"""")
+        return itemRegex.findAll(inner).map { unescape(it.groupValues[1]) }.toSet()
+    }
+}

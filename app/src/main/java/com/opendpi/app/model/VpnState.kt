@@ -1,0 +1,78 @@
+package com.opendpi.app.model
+
+enum class ConnectionStatus {
+    DISCONNECTED,
+    CONNECTING,
+    CONNECTED,
+    STOPPING,
+    ERROR
+}
+
+enum class SplitTunnelMode {
+    ALL_APPS,
+    EXCLUDE_SELECTED,
+    INCLUDE_SELECTED
+}
+
+enum class NetworkKind(val label: String) {
+    WIFI("Wi-Fi"),
+    CELLULAR("Mobil Veri"),
+    OTHER("Ağ")
+}
+
+data class TrafficStats(
+    val txPackets: Long = 0L,
+    val txBytes: Long = 0L,
+    val rxPackets: Long = 0L,
+    val rxBytes: Long = 0L,
+    val txBytesPerSec: Long = 0L,
+    val rxBytesPerSec: Long = 0L
+)
+
+data class LogEntry(
+    val timestamp: String,
+    val level: String,
+    val message: String
+)
+
+data class ProfileTestResult(
+    val profileId: String,
+    val profileName: String,
+    val passedCount: Int,
+    val totalCount: Int,
+    val averageLatencyMs: Long,
+    val isTesting: Boolean = false
+)
+
+data class DiagnosticTargetResult(
+    val name: String,
+    val url: String,
+    val reachable: Boolean,
+    val latencyMs: Long,
+    val httpCode: Int = 0,
+    val viaOpenDpi: Boolean = false,
+    val isTesting: Boolean = false
+)
+
+data class DnsBenchmarkResult(
+    val providerId: String,
+    val providerName: String,
+    val dohUrl: String,
+    val reachable: Boolean,
+    val latencyMs: Long
+)
+
+data class AppSettings(
+    val selectedProfileId: String = DpiProfiles.ID_SMART_AUTO,
+    val separateMobileProfile: Boolean = false,
+    val mobileProfileId: String = DpiProfiles.ID_TURK_TELEKOM,
+    val customProfileArgs: String = "-r 1+s -o 1 -a 1",
+    val dohEnabled: Boolean = true,
+    val hijackAllDns: Boolean = true,
+    val dnsProviderId: String = DnsProviders.ID_CLOUDFLARE,
+    val customDohUrl: String = "",
+    val splitTunnelMode: SplitTunnelMode = SplitTunnelMode.ALL_APPS,
+    val selectedPackages: Set<String> = emptySet(),
+    val ipv6Enabled: Boolean = false,
+    val autoStartOnBoot: Boolean = false
+)
