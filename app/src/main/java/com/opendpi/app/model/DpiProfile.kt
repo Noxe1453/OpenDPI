@@ -116,7 +116,8 @@ object DpiProfiles {
         profileArgs: String,
         maxConnections: Int = 1024,
         bufferSize: Int = 32768,
-        awaitIntervalMs: Int = 1
+        awaitIntervalMs: Int = 1,
+        excludedDomainsFilePath: String? = null
     ): Array<String> {
         val userTokens = tokenizeArgs(profileArgs)
         val hasCustomAwait = userTokens.any { it == "-z" || it == "--await-int" }
@@ -129,6 +130,13 @@ object DpiProfiles {
         if (!hasCustomAwait) {
             base.add("-z")
             base.add(awaitIntervalMs.toString())
+        }
+        // Group 0: Bypass DPI completely for trusted/excluded domains (-H <file> -A n)
+        if (!excludedDomainsFilePath.isNullOrBlank()) {
+            base.add("-H")
+            base.add(excludedDomainsFilePath)
+            base.add("-A")
+            base.add("n")
         }
         // Filter out conflicting listen host/port flags if user pasted them in custom args
         var idx = 0

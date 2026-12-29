@@ -32,6 +32,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 class LocalDohServer(
     private val dohUrl: String,
     private val fallbackDohUrl: String = "https://8.8.8.8/dns-query",
+    private val adBlocker: DnsAdBlocker? = null,
+    private val onAdBlocked: (Long) -> Unit = {},
     private val onLog: (String) -> Unit = {},
     private val prewarmOnStart: Boolean = true,
     httpClient: OkHttpClient? = null
@@ -133,6 +135,10 @@ class LocalDohServer(
         val now = System.currentTimeMillis()
 
         if (key != null) {
+            if (adBlocker != null && adBlocker.isBlocked(key.qname)) {
+                onAdBlocked(adBlocker.blockedCount)
+                return DnsPacketParser.buildNxDomainResponse(exactQuery)
+            }
             val cached = cache[key]
             if (cached != null && cached.expiresAtMs > now) {
                 return DnsPacketParser.rewriteTransactionId(cached.response, exactQuery)

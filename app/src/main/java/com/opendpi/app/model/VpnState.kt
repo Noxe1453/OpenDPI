@@ -20,6 +20,17 @@ enum class NetworkKind(val label: String) {
     OTHER("Ağ")
 }
 
+enum class ThemeMode {
+    DARK,
+    LIGHT,
+    SYSTEM
+}
+
+enum class AppLanguage {
+    TR,
+    EN
+}
+
 data class TrafficStats(
     val txPackets: Long = 0L,
     val txBytes: Long = 0L,
@@ -54,6 +65,16 @@ data class DiagnosticTargetResult(
     val isTesting: Boolean = false
 )
 
+data class BeforeAfterTargetResult(
+    val name: String,
+    val url: String,
+    val directReachable: Boolean,
+    val directLatencyMs: Long,
+    val bypassReachable: Boolean,
+    val bypassLatencyMs: Long,
+    val isTesting: Boolean = false
+)
+
 data class DnsBenchmarkResult(
     val providerId: String,
     val providerName: String,
@@ -71,8 +92,20 @@ data class AppSettings(
     val hijackAllDns: Boolean = true,
     val dnsProviderId: String = DnsProviders.ID_CLOUDFLARE,
     val customDohUrl: String = "",
+    val adBlockEnabled: Boolean = false,
+    val customBlockedDomains: Set<String> = emptySet(),
+    val excludedDomains: Set<String> = DEFAULT_EXCLUDED_DOMAINS,
     val splitTunnelMode: SplitTunnelMode = SplitTunnelMode.ALL_APPS,
     val selectedPackages: Set<String> = emptySet(),
     val ipv6Enabled: Boolean = false,
-    val autoStartOnBoot: Boolean = false
-)
+    val autoStartOnBoot: Boolean = false,
+    val themeMode: ThemeMode = ThemeMode.DARK,
+    val appLanguage: AppLanguage = AppLanguage.TR
+) {
+    companion object {
+        val DEFAULT_EXCLUDED_DOMAINS: Set<String> = setOf(
+            "turkiye.gov.tr",
+            "giris.turkiye.gov.tr"
+        )
+    }
+}

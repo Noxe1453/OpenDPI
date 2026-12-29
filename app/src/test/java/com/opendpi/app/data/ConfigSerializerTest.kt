@@ -1,9 +1,11 @@
 package com.opendpi.app.data
 
+import com.opendpi.app.model.AppLanguage
 import com.opendpi.app.model.AppSettings
 import com.opendpi.app.model.DnsProviders
 import com.opendpi.app.model.DpiProfiles
 import com.opendpi.app.model.SplitTunnelMode
+import com.opendpi.app.model.ThemeMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -21,10 +23,15 @@ class ConfigSerializerTest {
             hijackAllDns = false,
             dnsProviderId = DnsProviders.ID_CUSTOM,
             customDohUrl = "https://dns.nextdns.io/abc123",
+            adBlockEnabled = true,
+            customBlockedDomains = setOf("ads.test.com", "tracker.example.org"),
+            excludedDomains = setOf("turkiye.gov.tr", "banka.com.tr"),
             splitTunnelMode = SplitTunnelMode.INCLUDE_SELECTED,
             selectedPackages = setOf("com.discord", "com.roblox.client"),
             ipv6Enabled = true,
-            autoStartOnBoot = true
+            autoStartOnBoot = true,
+            themeMode = ThemeMode.LIGHT,
+            appLanguage = AppLanguage.EN
         )
 
         val json = ConfigSerializer.exportToJson(original)

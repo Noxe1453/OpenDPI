@@ -40,6 +40,22 @@ class DpiProfilesTest {
     }
 
     @Test
+    fun buildNativeArgsPrependsExcludedDomainsBypassGroup() {
+        val args = DpiProfiles.buildNativeArgs(
+            listenPort = 10808,
+            profileArgs = "-r 1+s -a 1",
+            excludedDomainsFilePath = "/tmp/excluded_domains.txt"
+        )
+        val hIndex = args.indexOf("-H")
+        val rIndex = args.indexOf("-r")
+        assertTrue(hIndex > 0)
+        assertEquals("/tmp/excluded_domains.txt", args[hIndex + 1])
+        assertEquals("-A", args[hIndex + 2])
+        assertEquals("n", args[hIndex + 3])
+        assertTrue(hIndex < rIndex)
+    }
+
+    @Test
     fun allPresetProfilesProduceNonEmptyArgs() {
         assertTrue(DpiProfiles.presets.size >= 6)
         for (preset in DpiProfiles.presets) {

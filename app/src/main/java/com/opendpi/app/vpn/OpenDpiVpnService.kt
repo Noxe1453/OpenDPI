@@ -20,6 +20,7 @@ import androidx.core.app.NotificationCompat
 import com.opendpi.app.MainActivity
 import com.opendpi.app.R
 import com.opendpi.app.data.PreferencesRepository
+import com.opendpi.app.dns.DnsAdBlocker
 import com.opendpi.app.dns.LocalDohServer
 import com.opendpi.app.model.AppSettings
 import com.opendpi.app.model.ConnectionStatus
@@ -28,6 +29,7 @@ import com.opendpi.app.model.DpiProfiles
 import com.opendpi.app.model.NetworkKind
 import com.opendpi.app.model.SplitTunnelMode
 import com.opendpi.app.model.TrafficStats
+import com.opendpi.app.widget.OpenDpiWidgetProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -152,10 +154,20 @@ class OpenDpiVpnService : VpnService() {
                 "Profil başlatılıyor: ${profile.name} [${networkKind.label}] (SOCKS5 127.0.0.1:$socksPort)"
             )
 
-            // 1. Start local encrypted DoH server if enabled
+            // 1. Start local encrypted DoH server (+ optional zero-latency DNS AdBlocker)
             val dohPort = if (settings.dohEnabled) {
+                val adBlocker = if (settings.adBlockEnabled) {
+                    VpnStateManager.log("DNS Reklam & İzleyici Engelleyici aktif (${DnsAdBlocker.DEFAULT_AD_DOMAINS.size + settings.customBlockedDomains.size} kural).")
+                    DnsAdBlocker(
+                        customBlockedDomains = settings.customBlockedDomains,
+                        customAllowedDomains = settings.excludedDomains
+                    )
+                } else null
+
                 val server = LocalDohServer(
                     dohUrl = effectiveDohUrl,
+                    adBlocker = adBlocker,
+                    onAdBlocked = { count -> VpnStateManager.updateBlockedAdsCount(count) },
                     onLog = { msg -> VpnStateManager.log(msg) }
                 )
                 val port = server.start(preferredPort = 0)
@@ -167,11 +179,15 @@ class OpenDpiVpnService : VpnService() {
 
             ByeDpiNative.nativeSetDnsRedirect(dohPort, settings.hijackAllDns && settings.dohEnabled)
 
-            // 2. Start ByeDPI native engine
+            // 2. Write excluded domains file (trusted/banking sites bypass DPI untouched via -H <file> -A n)
+            val excludedFilePath = writeExcludedDomainsFile(settings.excludedDomains)
+
+            // 3. Start ByeDPI native engine
             val nativeArgs = DpiProfiles.buildNativeArgs(
                 listenHost = "127.0.0.1",
                 listenPort = socksPort,
-                profileArgs = effectiveArgs
+                profileArgs = effectiveArgs,
+                excludedDomainsFilePath = excludedFilePath
             )
             VpnStateManager.log("ByeDPI argümanları: ${nativeArgs.joinToString(" ")}")
 
@@ -388,6 +404,14 @@ class OpenDpiVpnService : VpnService() {
         return builder.establish()
     }
 
+    private fun writeExcludedDomainsFile(domains: Set<String>): String? {
+        val cleaned = domains.mapNotNull { DnsAdBlocker.normalizeDomain(it) }.sorted()
+        if (cleaned.isEmpty()) return null
+        val file = File(cacheDir, "excluded_domains.txt")
+        file.writeText(cleaned.joinToString("\n"))
+        return file.absolutePath
+    }
+
     private fun writeTunnelConfig(socksPort: Int): File {
         val configFile = File(cacheDir, "tunnel_config.yml")
         val yaml = buildString {
@@ -543,6 +567,9 @@ class OpenDpiVpnService : VpnService() {
                 applicationContext,
                 ComponentName(applicationContext, OpenDpiTileService::class.java)
             )
+        }
+        runCatching {
+            OpenDpiWidgetProvider.refreshAllWidgets(applicationContext)
         }
     }
 

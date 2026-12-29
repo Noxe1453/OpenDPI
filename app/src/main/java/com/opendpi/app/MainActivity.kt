@@ -11,6 +11,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.core.content.ContextCompat
 import com.opendpi.app.model.ConnectionStatus
 import com.opendpi.app.ui.MainViewModel
@@ -47,7 +49,8 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            OpenDpiTheme {
+            val settings by viewModel.settings.collectAsState()
+            OpenDpiTheme(themeMode = settings.themeMode) {
                 OpenDpiApp(
                     viewModel = viewModel,
                     onToggleVpn = { toggleVpn() }

@@ -105,13 +105,22 @@ object DnsPacketParser {
     /**
      * Builds a minimal SERVFAIL response preserving transaction ID and question section.
      */
-    fun buildServFailResponse(query: ByteArray, length: Int = query.size): ByteArray {
+    fun buildServFailResponse(query: ByteArray, length: Int = query.size): ByteArray =
+        buildErrorResponse(query, length, rcode = 2)
+
+    /**
+     * Builds a minimal NXDOMAIN response (used by the zero-latency DNS AdBlocker).
+     */
+    fun buildNxDomainResponse(query: ByteArray, length: Int = query.size): ByteArray =
+        buildErrorResponse(query, length, rcode = 3)
+
+    private fun buildErrorResponse(query: ByteArray, length: Int, rcode: Int): ByteArray {
         if (length < HEADER_SIZE) return ByteArray(0)
         val resp = query.copyOf(length)
-        // QR = 1, RD = preserve, RA = 1, RCODE = 2 (SERVFAIL)
+        // QR = 1, RD = preserve, RA = 1, RCODE = rcode
         val origFlags = readU16(query, 2)
         val rdBit = origFlags and 0x0100
-        val newFlags = 0x8082 or rdBit
+        val newFlags = 0x8080 or rdBit or (rcode and 0x000F)
         resp[2] = ((newFlags ushr 8) and 0xFF).toByte()
         resp[3] = (newFlags and 0xFF).toByte()
         // Zero ANCOUNT, NSCOUNT, ARCOUNT

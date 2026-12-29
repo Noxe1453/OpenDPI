@@ -14,14 +14,18 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.opendpi.app.data.ConfigSerializer
 import com.opendpi.app.data.PreferencesRepository
+import com.opendpi.app.model.AppLanguage
 import com.opendpi.app.model.AppSettings
+import com.opendpi.app.model.BeforeAfterTargetResult
 import com.opendpi.app.model.ConnectionStatus
 import com.opendpi.app.model.DiagnosticTargetResult
 import com.opendpi.app.model.DnsBenchmarkResult
 import com.opendpi.app.model.DnsProviders
+import com.opendpi.app.model.DpiProfiles
 import com.opendpi.app.model.LogEntry
 import com.opendpi.app.model.ProfileTestResult
 import com.opendpi.app.model.SplitTunnelMode
+import com.opendpi.app.model.ThemeMode
 import com.opendpi.app.vpn.DiagnosticsTester
 import com.opendpi.app.vpn.OpenDpiVpnService
 import com.opendpi.app.vpn.ProfileTester
@@ -73,6 +77,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _isRunningDiagnostics = MutableStateFlow(false)
     val isRunningDiagnostics: StateFlow<Boolean> = _isRunningDiagnostics.asStateFlow()
+
+    private val _beforeAfterResults = MutableStateFlow<List<BeforeAfterTargetResult>>(emptyList())
+    val beforeAfterResults: StateFlow<List<BeforeAfterTargetResult>> = _beforeAfterResults.asStateFlow()
+
+    private val _isRunningComparison = MutableStateFlow(false)
+    val isRunningComparison: StateFlow<Boolean> = _isRunningComparison.asStateFlow()
 
     private val _dnsBenchmarks = MutableStateFlow<List<DnsBenchmarkResult>>(emptyList())
     val dnsBenchmarks: StateFlow<List<DnsBenchmarkResult>> = _dnsBenchmarks.asStateFlow()
@@ -215,6 +225,86 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setAutoStartOnBoot(enabled: Boolean) {
         viewModelScope.launch {
             repo.setAutoStartOnBoot(enabled)
+        }
+    }
+
+    fun setAdBlockEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repo.setAdBlockEnabled(enabled)
+            restartIfConnected()
+        }
+    }
+
+    fun addExcludedDomain(domain: String) {
+        viewModelScope.launch {
+            if (repo.addExcludedDomain(domain)) {
+                _statusBanner.value = "Hariç tutulan alan adı eklendi: ${domain.trim()}"
+                restartIfConnected()
+            } else {
+                _statusBanner.value = "Geçersiz alan adı biçimi."
+            }
+        }
+    }
+
+    fun removeExcludedDomain(domain: String) {
+        viewModelScope.launch {
+            repo.removeExcludedDomain(domain)
+            restartIfConnected()
+        }
+    }
+
+    fun addCustomBlockedDomain(domain: String) {
+        viewModelScope.launch {
+            if (repo.addCustomBlockedDomain(domain)) {
+                _statusBanner.value = "Engellenen alan adı eklendi: ${domain.trim()}"
+                restartIfConnected()
+            } else {
+                _statusBanner.value = "Geçersiz alan adı biçimi."
+            }
+        }
+    }
+
+    fun removeCustomBlockedDomain(domain: String) {
+        viewModelScope.launch {
+            repo.removeCustomBlockedDomain(domain)
+            restartIfConnected()
+        }
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        viewModelScope.launch {
+            repo.setThemeMode(mode)
+        }
+    }
+
+    fun setAppLanguage(language: AppLanguage) {
+        viewModelScope.launch {
+            repo.setAppLanguage(language)
+        }
+    }
+
+    fun runBeforeAfterComparison() {
+        if (_isRunningComparison.value) return
+        viewModelScope.launch {
+            _isRunningComparison.value = true
+            val currentSettings = settings.value
+            val profile = DpiProfiles.findById(currentSettings.selectedProfileId)
+            val effectiveArgs = if (profile.isCustom) currentSettings.customProfileArgs else profile.args
+            val effectiveDoh = DnsProviders.resolveEffectiveUrl(
+                currentSettings.dnsProviderId,
+                currentSettings.customDohUrl
+            )
+            VpnStateManager.log("Önce / Sonra (Doğrudan vs OpenDPI) kıyaslama testi başlatıldı...")
+            val results = DiagnosticsTester.runBeforeAfterComparison(
+                profileArgs = effectiveArgs,
+                dohUrl = effectiveDoh,
+                onProgress = { _beforeAfterResults.value = it }
+            )
+            _beforeAfterResults.value = results
+            val directOk = results.count { it.directReachable }
+            val bypassOk = results.count { it.bypassReachable }
+            VpnStateManager.log("Kıyaslama bitti: Doğrudan $directOk/${results.size} -> OpenDPI $bypassOk/${results.size}")
+            _isRunningComparison.value = false
         }
     }
 

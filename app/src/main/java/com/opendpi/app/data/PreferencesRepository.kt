@@ -8,10 +8,13 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.opendpi.app.dns.DnsAdBlocker
+import com.opendpi.app.model.AppLanguage
 import com.opendpi.app.model.AppSettings
 import com.opendpi.app.model.DnsProviders
 import com.opendpi.app.model.DpiProfiles
 import com.opendpi.app.model.SplitTunnelMode
+import com.opendpi.app.model.ThemeMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -29,18 +32,29 @@ class PreferencesRepository(private val context: Context) {
         val HIJACK_ALL_DNS = booleanPreferencesKey("hijack_all_dns")
         val DNS_PROVIDER_ID = stringPreferencesKey("dns_provider_id")
         val CUSTOM_DOH_URL = stringPreferencesKey("custom_doh_url")
+        val AD_BLOCK_ENABLED = booleanPreferencesKey("ad_block_enabled")
+        val CUSTOM_BLOCKED_DOMAINS = stringSetPreferencesKey("custom_blocked_domains")
+        val EXCLUDED_DOMAINS = stringSetPreferencesKey("excluded_domains")
         val SPLIT_TUNNEL_MODE = stringPreferencesKey("split_tunnel_mode")
         val SELECTED_PACKAGES = stringSetPreferencesKey("selected_packages")
         val IPV6_ENABLED = booleanPreferencesKey("ipv6_enabled")
         val AUTO_START_ON_BOOT = booleanPreferencesKey("auto_start_on_boot")
+        val THEME_MODE = stringPreferencesKey("theme_mode")
+        val APP_LANGUAGE = stringPreferencesKey("app_language")
     }
 
     val settingsFlow: Flow<AppSettings> = context.dataStore.data.map { prefs ->
         val splitMode = runCatching {
-            SplitTunnelMode.valueOf(
-                prefs[Keys.SPLIT_TUNNEL_MODE] ?: SplitTunnelMode.ALL_APPS.name
-            )
+            SplitTunnelMode.valueOf(prefs[Keys.SPLIT_TUNNEL_MODE] ?: SplitTunnelMode.ALL_APPS.name)
         }.getOrDefault(SplitTunnelMode.ALL_APPS)
+
+        val themeMode = runCatching {
+            ThemeMode.valueOf(prefs[Keys.THEME_MODE] ?: ThemeMode.DARK.name)
+        }.getOrDefault(ThemeMode.DARK)
+
+        val language = runCatching {
+            AppLanguage.valueOf(prefs[Keys.APP_LANGUAGE] ?: AppLanguage.TR.name)
+        }.getOrDefault(AppLanguage.TR)
 
         AppSettings(
             selectedProfileId = prefs[Keys.SELECTED_PROFILE_ID] ?: DpiProfiles.ID_SMART_AUTO,
@@ -51,10 +65,15 @@ class PreferencesRepository(private val context: Context) {
             hijackAllDns = prefs[Keys.HIJACK_ALL_DNS] ?: true,
             dnsProviderId = prefs[Keys.DNS_PROVIDER_ID] ?: DnsProviders.ID_CLOUDFLARE,
             customDohUrl = prefs[Keys.CUSTOM_DOH_URL] ?: "",
+            adBlockEnabled = prefs[Keys.AD_BLOCK_ENABLED] ?: false,
+            customBlockedDomains = prefs[Keys.CUSTOM_BLOCKED_DOMAINS] ?: emptySet(),
+            excludedDomains = prefs[Keys.EXCLUDED_DOMAINS] ?: AppSettings.DEFAULT_EXCLUDED_DOMAINS,
             splitTunnelMode = splitMode,
             selectedPackages = prefs[Keys.SELECTED_PACKAGES] ?: emptySet(),
             ipv6Enabled = prefs[Keys.IPV6_ENABLED] ?: false,
-            autoStartOnBoot = prefs[Keys.AUTO_START_ON_BOOT] ?: false
+            autoStartOnBoot = prefs[Keys.AUTO_START_ON_BOOT] ?: false,
+            themeMode = themeMode,
+            appLanguage = language
         )
     }
 
@@ -92,6 +111,46 @@ class PreferencesRepository(private val context: Context) {
         context.dataStore.edit { it[Keys.CUSTOM_DOH_URL] = url }
     }
 
+    suspend fun setAdBlockEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.AD_BLOCK_ENABLED] = enabled }
+    }
+
+    suspend fun addExcludedDomain(rawDomain: String): Boolean {
+        val norm = DnsAdBlocker.normalizeDomain(rawDomain) ?: return false
+        context.dataStore.edit { prefs ->
+            val current = (prefs[Keys.EXCLUDED_DOMAINS] ?: AppSettings.DEFAULT_EXCLUDED_DOMAINS).toMutableSet()
+            current.add(norm)
+            prefs[Keys.EXCLUDED_DOMAINS] = current
+        }
+        return true
+    }
+
+    suspend fun removeExcludedDomain(domain: String) {
+        context.dataStore.edit { prefs ->
+            val current = (prefs[Keys.EXCLUDED_DOMAINS] ?: AppSettings.DEFAULT_EXCLUDED_DOMAINS).toMutableSet()
+            current.remove(domain)
+            prefs[Keys.EXCLUDED_DOMAINS] = current
+        }
+    }
+
+    suspend fun addCustomBlockedDomain(rawDomain: String): Boolean {
+        val norm = DnsAdBlocker.normalizeDomain(rawDomain) ?: return false
+        context.dataStore.edit { prefs ->
+            val current = (prefs[Keys.CUSTOM_BLOCKED_DOMAINS] ?: emptySet()).toMutableSet()
+            current.add(norm)
+            prefs[Keys.CUSTOM_BLOCKED_DOMAINS] = current
+        }
+        return true
+    }
+
+    suspend fun removeCustomBlockedDomain(domain: String) {
+        context.dataStore.edit { prefs ->
+            val current = (prefs[Keys.CUSTOM_BLOCKED_DOMAINS] ?: emptySet()).toMutableSet()
+            current.remove(domain)
+            prefs[Keys.CUSTOM_BLOCKED_DOMAINS] = current
+        }
+    }
+
     suspend fun setSplitTunnelMode(mode: SplitTunnelMode) {
         context.dataStore.edit { it[Keys.SPLIT_TUNNEL_MODE] = mode.name }
     }
@@ -118,6 +177,14 @@ class PreferencesRepository(private val context: Context) {
         context.dataStore.edit { it[Keys.AUTO_START_ON_BOOT] = enabled }
     }
 
+    suspend fun setThemeMode(mode: ThemeMode) {
+        context.dataStore.edit { it[Keys.THEME_MODE] = mode.name }
+    }
+
+    suspend fun setAppLanguage(language: AppLanguage) {
+        context.dataStore.edit { it[Keys.APP_LANGUAGE] = language.name }
+    }
+
     suspend fun applyImportedSettings(imported: AppSettings) {
         context.dataStore.edit { prefs ->
             prefs[Keys.SELECTED_PROFILE_ID] = imported.selectedProfileId
@@ -128,10 +195,15 @@ class PreferencesRepository(private val context: Context) {
             prefs[Keys.HIJACK_ALL_DNS] = imported.hijackAllDns
             prefs[Keys.DNS_PROVIDER_ID] = imported.dnsProviderId
             prefs[Keys.CUSTOM_DOH_URL] = imported.customDohUrl
+            prefs[Keys.AD_BLOCK_ENABLED] = imported.adBlockEnabled
+            prefs[Keys.CUSTOM_BLOCKED_DOMAINS] = imported.customBlockedDomains
+            prefs[Keys.EXCLUDED_DOMAINS] = imported.excludedDomains
             prefs[Keys.SPLIT_TUNNEL_MODE] = imported.splitTunnelMode.name
             prefs[Keys.SELECTED_PACKAGES] = imported.selectedPackages
             prefs[Keys.IPV6_ENABLED] = imported.ipv6Enabled
             prefs[Keys.AUTO_START_ON_BOOT] = imported.autoStartOnBoot
+            prefs[Keys.THEME_MODE] = imported.themeMode.name
+            prefs[Keys.APP_LANGUAGE] = imported.appLanguage.name
         }
     }
 }

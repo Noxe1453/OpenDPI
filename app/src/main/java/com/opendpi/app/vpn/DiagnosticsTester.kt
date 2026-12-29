@@ -1,14 +1,17 @@
 package com.opendpi.app.vpn
 
 import com.opendpi.app.dns.LocalDohServer
+import com.opendpi.app.model.BeforeAfterTargetResult
 import com.opendpi.app.model.ConnectionStatus
 import com.opendpi.app.model.DiagnosticTargetResult
 import com.opendpi.app.model.DnsBenchmarkResult
 import com.opendpi.app.model.DnsProviders
+import com.opendpi.app.model.DpiProfiles
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.Dns
 import okhttp3.MediaType.Companion.toMediaType
@@ -23,6 +26,7 @@ import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Proxy
+import java.net.ServerSocket
 import java.util.concurrent.TimeUnit
 
 /**
@@ -134,6 +138,135 @@ object DiagnosticsTester {
         }
 
         results.toList()
+    }
+
+    /**
+     * Side-by-side Before (Direct / No OpenDPI) vs After (OpenDPI + DoH) latency & reachability test.
+     * Works both when OpenDPI is already running (uses active SOCKS5+DoH ports) and when OFF
+     * (spins up a temporary local ByeDPI + DoH instance for the selected profile).
+     */
+    suspend fun runBeforeAfterComparison(
+        profileArgs: String,
+        dohUrl: String,
+        onProgress: (List<BeforeAfterTargetResult>) -> Unit
+    ): List<BeforeAfterTargetResult> = withContext(Dispatchers.IO) {
+        val results = defaultTargets.map {
+            BeforeAfterTargetResult(
+                name = it.name,
+                url = it.url,
+                directReachable = false,
+                directLatencyMs = 0L,
+                bypassReachable = false,
+                bypassLatencyMs = 0L,
+                isTesting = true
+            )
+        }.toMutableList()
+        onProgress(results.toList())
+
+        // 1. Measure Direct (without OpenDPI — remember our app is excluded from its own VPN!)
+        val directClient = OkHttpClient.Builder()
+            .proxy(Proxy.NO_PROXY)
+            .dns(Dns.SYSTEM)
+            .connectTimeout(4, TimeUnit.SECONDS)
+            .readTimeout(4, TimeUnit.SECONDS)
+            .followRedirects(false)
+            .build()
+
+        val directMeasurements = coroutineScope {
+            defaultTargets.map { target ->
+                async { probeUrl(directClient, target.url) }
+            }.awaitAll()
+        }
+
+        // 2. Measure via OpenDPI (active ports or temporary local instance)
+        val runtime = VpnStateManager.state.value
+        val useExisting = runtime.status == ConnectionStatus.CONNECTED && runtime.activeSocksPort > 0
+        var tempStarted = false
+        var socksPort = runtime.activeSocksPort
+        val tempDoh = if (!useExisting || runtime.activeDohPort <= 0) {
+            LocalDohServer(dohUrl = dohUrl, prewarmOnStart = false)
+        } else null
+
+        try {
+            if (!useExisting) {
+                val loopback = InetAddress.getByName("127.0.0.1")
+                socksPort = ServerSocket(0, 1, loopback).use { it.localPort }
+                ByeDpiNative.nativeSetDnsRedirect(0, false)
+                val args = DpiProfiles.buildNativeArgs(
+                    listenPort = socksPort,
+                    profileArgs = profileArgs,
+                    maxConnections = 64,
+                    bufferSize = 16384
+                )
+                if (ByeDpiNative.nativeStart(args) == 0) {
+                    tempStarted = true
+                    delay(150)
+                }
+            }
+
+            val bypassDns = when {
+                useExisting && runtime.activeDohPort > 0 -> createUdpLocalDns(runtime.activeDohPort)
+                tempDoh != null -> createInProcessDohDns(tempDoh)
+                else -> Dns.SYSTEM
+            }
+
+            val bypassClient = OkHttpClient.Builder()
+                .proxy(Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", socksPort)))
+                .dns(bypassDns)
+                .connectTimeout(5, TimeUnit.SECONDS)
+                .readTimeout(5, TimeUnit.SECONDS)
+                .followRedirects(false)
+                .build()
+
+            val bypassMeasurements = if (useExisting || tempStarted) {
+                coroutineScope {
+                    defaultTargets.map { target ->
+                        async { probeUrl(bypassClient, target.url) }
+                    }.awaitAll()
+                }
+            } else {
+                defaultTargets.map { Pair(false, 0L) }
+            }
+
+            for (i in defaultTargets.indices) {
+                val (dOk, dMs) = directMeasurements[i]
+                val (bOk, bMs) = bypassMeasurements[i]
+                results[i] = BeforeAfterTargetResult(
+                    name = defaultTargets[i].name,
+                    url = defaultTargets[i].url,
+                    directReachable = dOk,
+                    directLatencyMs = dMs,
+                    bypassReachable = bOk,
+                    bypassLatencyMs = bMs,
+                    isTesting = false
+                )
+            }
+            onProgress(results.toList())
+        } finally {
+            if (tempStarted) {
+                ByeDpiNative.nativeStop()
+                delay(100)
+            }
+            tempDoh?.stop()
+        }
+
+        results.toList()
+    }
+
+    private fun probeUrl(client: OkHttpClient, url: String): Pair<Boolean, Long> {
+        val start = System.currentTimeMillis()
+        val ok = runCatching {
+            val req = Request.Builder()
+                .url(url)
+                .head()
+                .header("User-Agent", "OpenDPI-Compare/1.2")
+                .build()
+            client.newCall(req).execute().use { resp ->
+                resp.code in 200..499
+            }
+        }.getOrDefault(false)
+        val elapsed = (System.currentTimeMillis() - start).coerceAtLeast(1L)
+        return Pair(ok, if (ok) elapsed else 0L)
     }
 
     suspend fun benchmarkDnsProviders(customDohUrl: String): List<DnsBenchmarkResult> =

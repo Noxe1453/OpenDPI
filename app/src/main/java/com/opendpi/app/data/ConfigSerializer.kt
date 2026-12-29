@@ -1,13 +1,15 @@
 package com.opendpi.app.data
 
+import com.opendpi.app.model.AppLanguage
 import com.opendpi.app.model.AppSettings
 import com.opendpi.app.model.DnsProviders
 import com.opendpi.app.model.DpiProfiles
 import com.opendpi.app.model.SplitTunnelMode
+import com.opendpi.app.model.ThemeMode
 
 /**
  * Dependency-free, pure-Kotlin JSON export/import serializer for sharing OpenDPI configs.
- * Uses pure Kotlin parsing so it works identically on Android runtime and JVM unit tests.
+ * Backward compatible with opendpi-config-v1 and v1.2 fields.
  */
 object ConfigSerializer {
 
@@ -23,11 +25,15 @@ object ConfigSerializer {
         sb.appendLine("""  "hijackAllDns": ${settings.hijackAllDns},""")
         sb.appendLine("""  "dnsProviderId": "${escape(settings.dnsProviderId)}",""")
         sb.appendLine("""  "customDohUrl": "${escape(settings.customDohUrl)}",""")
+        sb.appendLine("""  "adBlockEnabled": ${settings.adBlockEnabled},""")
+        sb.appendLine("""  "customBlockedDomains": [${formatArray(settings.customBlockedDomains)}],""")
+        sb.appendLine("""  "excludedDomains": [${formatArray(settings.excludedDomains)}],""")
         sb.appendLine("""  "splitTunnelMode": "${settings.splitTunnelMode.name}",""")
-        val pkgs = settings.selectedPackages.sorted().joinToString(", ") { "\"${escape(it)}\"" }
-        sb.appendLine("""  "selectedPackages": [$pkgs],""")
+        sb.appendLine("""  "selectedPackages": [${formatArray(settings.selectedPackages)}],""")
         sb.appendLine("""  "ipv6Enabled": ${settings.ipv6Enabled},""")
-        sb.appendLine("""  "autoStartOnBoot": ${settings.autoStartOnBoot}""")
+        sb.appendLine("""  "autoStartOnBoot": ${settings.autoStartOnBoot},""")
+        sb.appendLine("""  "themeMode": "${settings.themeMode.name}",""")
+        sb.appendLine("""  "appLanguage": "${settings.appLanguage.name}"""")
         sb.append("}")
         return sb.toString()
     }
@@ -58,6 +64,17 @@ object ConfigSerializer {
             ?.let { runCatching { SplitTunnelMode.valueOf(it) }.getOrNull() }
             ?: SplitTunnelMode.ALL_APPS
 
+        val themeMode = extractString(trimmed, "themeMode")
+            ?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() }
+            ?: ThemeMode.DARK
+
+        val appLanguage = extractString(trimmed, "appLanguage")
+            ?.let { runCatching { AppLanguage.valueOf(it) }.getOrNull() }
+            ?: AppLanguage.TR
+
+        val excludedDomains = extractStringArrayOrNull(trimmed, "excludedDomains")
+            ?: AppSettings.DEFAULT_EXCLUDED_DOMAINS
+
         AppSettings(
             selectedProfileId = profileId,
             separateMobileProfile = extractBoolean(trimmed, "separateMobileProfile") ?: false,
@@ -67,12 +84,20 @@ object ConfigSerializer {
             hijackAllDns = extractBoolean(trimmed, "hijackAllDns") ?: true,
             dnsProviderId = dnsProviderId,
             customDohUrl = extractString(trimmed, "customDohUrl") ?: "",
+            adBlockEnabled = extractBoolean(trimmed, "adBlockEnabled") ?: false,
+            customBlockedDomains = extractStringArrayOrNull(trimmed, "customBlockedDomains") ?: emptySet(),
+            excludedDomains = excludedDomains,
             splitTunnelMode = splitMode,
-            selectedPackages = extractStringArray(trimmed, "selectedPackages"),
+            selectedPackages = extractStringArrayOrNull(trimmed, "selectedPackages") ?: emptySet(),
             ipv6Enabled = extractBoolean(trimmed, "ipv6Enabled") ?: false,
-            autoStartOnBoot = extractBoolean(trimmed, "autoStartOnBoot") ?: false
+            autoStartOnBoot = extractBoolean(trimmed, "autoStartOnBoot") ?: false,
+            themeMode = themeMode,
+            appLanguage = appLanguage
         )
     }
+
+    private fun formatArray(values: Set<String>): String =
+        values.sorted().joinToString(", ") { "\"${escape(it)}\"" }
 
     private fun escape(value: String): String = buildString {
         for (c in value) {
@@ -120,9 +145,9 @@ object ConfigSerializer {
         return match.groupValues[1].toBooleanStrict()
     }
 
-    private fun extractStringArray(json: String, key: String): Set<String> {
+    private fun extractStringArrayOrNull(json: String, key: String): Set<String>? {
         val regex = Regex(""""$key"\s*:\s*\[([^\]]*)\]""")
-        val match = regex.find(json) ?: return emptySet()
+        val match = regex.find(json) ?: return null
         val inner = match.groupValues[1]
         val itemRegex = Regex(""""((?:[^"\\]|\\.)*)"""")
         return itemRegex.findAll(inner).map { unescape(it.groupValues[1]) }.toSet()

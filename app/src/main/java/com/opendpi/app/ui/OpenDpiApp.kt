@@ -17,6 +17,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -34,9 +36,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.BatteryChargingFull
+import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CellTower
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Dns
@@ -64,6 +68,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -102,7 +107,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.opendpi.app.model.AppLanguage
 import com.opendpi.app.model.AppSettings
+import com.opendpi.app.model.BeforeAfterTargetResult
 import com.opendpi.app.model.ConnectionStatus
 import com.opendpi.app.model.DiagnosticTargetResult
 import com.opendpi.app.model.DnsBenchmarkResult
@@ -112,17 +119,8 @@ import com.opendpi.app.model.LogEntry
 import com.opendpi.app.model.NetworkKind
 import com.opendpi.app.model.ProfileTestResult
 import com.opendpi.app.model.SplitTunnelMode
-import com.opendpi.app.ui.theme.AmberWarning
-import com.opendpi.app.ui.theme.BorderSubtle
-import com.opendpi.app.ui.theme.DeepBackground
-import com.opendpi.app.ui.theme.EmeraldGlow
-import com.opendpi.app.ui.theme.EmeraldPrimary
-import com.opendpi.app.ui.theme.RoseError
-import com.opendpi.app.ui.theme.SkyAccent
-import com.opendpi.app.ui.theme.SurfaceCard
-import com.opendpi.app.ui.theme.SurfaceCardVariant
-import com.opendpi.app.ui.theme.TextPrimary
-import com.opendpi.app.ui.theme.TextSecondary
+import com.opendpi.app.model.ThemeMode
+import com.opendpi.app.ui.theme.LocalOpenDpiPalette
 import com.opendpi.app.vpn.VpnRuntimeState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -142,6 +140,8 @@ fun OpenDpiApp(
     val isTesting by viewModel.isTestingProfiles.collectAsState()
     val diagnosticResults by viewModel.diagnosticResults.collectAsState()
     val isRunningDiagnostics by viewModel.isRunningDiagnostics.collectAsState()
+    val beforeAfterResults by viewModel.beforeAfterResults.collectAsState()
+    val isRunningComparison by viewModel.isRunningComparison.collectAsState()
     val dnsBenchmarks by viewModel.dnsBenchmarks.collectAsState()
     val isBenchmarkingDns by viewModel.isBenchmarkingDns.collectAsState()
     val installedApps by viewModel.installedApps.collectAsState()
@@ -149,6 +149,8 @@ fun OpenDpiApp(
     val batteryExempt by viewModel.batteryExempt.collectAsState()
     val statusBanner by viewModel.statusBanner.collectAsState()
 
+    val palette = LocalOpenDpiPalette.current
+    val strings = remember(settings.appLanguage) { StringsProvider.forLanguage(settings.appLanguage) }
     val snackbarHostState = remember { SnackbarHostState() }
     val uiScope = rememberCoroutineScope()
 
@@ -161,21 +163,21 @@ fun OpenDpiApp(
     }
 
     var selectedTab by remember { mutableIntStateOf(0) }
-    val tabs = remember {
+    val tabs = remember(strings) {
         listOf(
-            NavTab("Ana Sayfa", Icons.Rounded.Shield),
-            NavTab("Profiller", Icons.Rounded.Tune),
-            NavTab("Ayarlar", Icons.Rounded.Settings),
-            NavTab("Günlük", Icons.Rounded.Terminal)
+            NavTab(strings.tabHome, Icons.Rounded.Shield),
+            NavTab(strings.tabProfiles, Icons.Rounded.Tune),
+            NavTab(strings.tabSettings, Icons.Rounded.Settings),
+            NavTab(strings.tabLogs, Icons.Rounded.Terminal)
         )
     }
 
     Scaffold(
-        containerColor = DeepBackground,
+        containerColor = palette.background,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
             NavigationBar(
-                containerColor = SurfaceCard,
+                containerColor = palette.surfaceCard,
                 tonalElevation = 0.dp
             ) {
                 tabs.forEachIndexed { index, tab ->
@@ -196,20 +198,25 @@ fun OpenDpiApp(
         ) {
             when (selectedTab) {
                 0 -> HomeScreen(
+                    strings = strings,
                     vpnState = vpnState,
                     settings = settings,
                     isTesting = isTesting,
                     diagnosticResults = diagnosticResults,
                     isRunningDiagnostics = isRunningDiagnostics,
+                    beforeAfterResults = beforeAfterResults,
+                    isRunningComparison = isRunningComparison,
                     onToggleVpn = onToggleVpn,
                     onOpenProfiles = { selectedTab = 1 },
                     onStartAutoTest = {
                         selectedTab = 1
                         viewModel.runProfileAutoTest()
                     },
-                    onRunLiveAccessTest = viewModel::runLiveAccessTest
+                    onRunLiveAccessTest = viewModel::runLiveAccessTest,
+                    onRunBeforeAfter = viewModel::runBeforeAfterComparison
                 )
                 1 -> ProfilesScreen(
+                    strings = strings,
                     settings = settings,
                     testResults = testResults,
                     isTesting = isTesting,
@@ -220,7 +227,9 @@ fun OpenDpiApp(
                     onRunAutoTest = viewModel::runProfileAutoTest
                 )
                 2 -> SettingsScreen(
+                    strings = strings,
                     settings = settings,
+                    vpnState = vpnState,
                     installedApps = installedApps,
                     appsLoading = appsLoading,
                     dnsBenchmarks = dnsBenchmarks,
@@ -228,6 +237,13 @@ fun OpenDpiApp(
                     batteryExempt = batteryExempt,
                     onRefreshBattery = viewModel::refreshBatteryExemption,
                     onLoadApps = viewModel::loadInstalledAppsIfNeeded,
+                    onThemeChange = viewModel::setThemeMode,
+                    onLanguageChange = viewModel::setAppLanguage,
+                    onAdBlockToggle = viewModel::setAdBlockEnabled,
+                    onAddCustomBlockedDomain = viewModel::addCustomBlockedDomain,
+                    onRemoveCustomBlockedDomain = viewModel::removeCustomBlockedDomain,
+                    onAddExcludedDomain = viewModel::addExcludedDomain,
+                    onRemoveExcludedDomain = viewModel::removeExcludedDomain,
                     onDohToggle = viewModel::setDohEnabled,
                     onHijackDnsToggle = viewModel::setHijackAllDns,
                     onSelectDnsProvider = viewModel::selectDnsProvider,
@@ -241,16 +257,17 @@ fun OpenDpiApp(
                     onAutoStartToggle = viewModel::setAutoStartOnBoot,
                     onExportConfig = {
                         val json = viewModel.exportConfigJson()
-                        uiScope.launch { snackbarHostState.showSnackbar("Yapılandırma panoya kopyalandı.") }
+                        uiScope.launch { snackbarHostState.showSnackbar("JSON panoya kopyalandı.") }
                         json
                     },
                     onImportConfig = viewModel::importConfigJson
                 )
                 3 -> LogsScreen(
+                    strings = strings,
                     logs = logs,
                     onClear = viewModel::clearLogs,
                     onCopied = {
-                        uiScope.launch { snackbarHostState.showSnackbar("Günlük panoya kopyalandı.") }
+                        uiScope.launch { snackbarHostState.showSnackbar("Log panoya kopyalandı.") }
                     }
                 )
             }
@@ -260,22 +277,29 @@ fun OpenDpiApp(
 
 @Composable
 private fun HomeScreen(
+    strings: AppStrings,
     vpnState: VpnRuntimeState,
     settings: AppSettings,
     isTesting: Boolean,
     diagnosticResults: List<DiagnosticTargetResult>,
     isRunningDiagnostics: Boolean,
+    beforeAfterResults: List<BeforeAfterTargetResult>,
+    isRunningComparison: Boolean,
     onToggleVpn: () -> Unit,
     onOpenProfiles: () -> Unit,
     onStartAutoTest: () -> Unit,
-    onRunLiveAccessTest: (String) -> Unit
+    onRunLiveAccessTest: (String) -> Unit,
+    onRunBeforeAfter: () -> Unit
 ) {
+    val palette = LocalOpenDpiPalette.current
     val isConnected = vpnState.status == ConnectionStatus.CONNECTED
     val isBusy = vpnState.status == ConnectionStatus.CONNECTING ||
         vpnState.status == ConnectionStatus.STOPPING
 
     var customSite by remember { mutableStateOf("") }
+    var compareMode by remember { mutableStateOf(false) }
     var elapsedSeconds by remember { mutableLongStateOf(0L) }
+
     LaunchedEffect(vpnState.connectedSinceMs, isConnected) {
         if (isConnected && vpnState.connectedSinceMs != null) {
             while (true) {
@@ -296,10 +320,10 @@ private fun HomeScreen(
 
     val ringColor by animateColorAsState(
         targetValue = when (vpnState.status) {
-            ConnectionStatus.CONNECTED -> EmeraldPrimary
-            ConnectionStatus.CONNECTING, ConnectionStatus.STOPPING -> AmberWarning
-            ConnectionStatus.ERROR -> RoseError
-            ConnectionStatus.DISCONNECTED -> SkyAccent
+            ConnectionStatus.CONNECTED -> palette.emeraldPrimary
+            ConnectionStatus.CONNECTING, ConnectionStatus.STOPPING -> palette.amberWarning
+            ConnectionStatus.ERROR -> palette.roseError
+            ConnectionStatus.DISCONNECTED -> palette.skyAccent
         },
         animationSpec = tween(400),
         label = "ringColor"
@@ -332,12 +356,12 @@ private fun HomeScreen(
                     Text(
                         text = "OpenDPI",
                         style = MaterialTheme.typography.headlineLarge,
-                        color = TextPrimary
+                        color = palette.textPrimary
                     )
                     Text(
-                        text = "Açık Kaynak DPI Bypass • Minimum Ping",
+                        text = strings.appTagline,
                         style = MaterialTheme.typography.labelMedium,
-                        color = TextSecondary
+                        color = palette.textSecondary
                     )
                 }
                 Row(
@@ -347,7 +371,7 @@ private fun HomeScreen(
                     if (isConnected) {
                         NetworkBadge(kind = vpnState.networkKind)
                     }
-                    StatusChip(status = vpnState.status)
+                    StatusChip(status = vpnState.status, strings = strings)
                 }
             }
         }
@@ -356,11 +380,11 @@ private fun HomeScreen(
             Spacer(modifier = Modifier.height(4.dp))
             Box(
                 contentAlignment = Alignment.Center,
-                modifier = Modifier.size(226.dp)
+                modifier = Modifier.size(224.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .size(200.dp)
+                        .size(198.dp)
                         .scale(pulseScale)
                         .clip(CircleShape)
                         .background(
@@ -376,13 +400,13 @@ private fun HomeScreen(
 
                 Surface(
                     modifier = Modifier
-                        .size(162.dp)
+                        .size(160.dp)
                         .clip(CircleShape)
                         .clickable(enabled = !isTesting, onClick = onToggleVpn),
                     shape = CircleShape,
-                    color = if (isConnected) Color(0xFF064E3B) else SurfaceCard,
+                    color = if (isConnected) palette.emeraldContainer else palette.surfaceCard,
                     border = BorderStroke(3.dp, ringColor),
-                    shadowElevation = 12.dp
+                    shadowElevation = 10.dp
                 ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -397,23 +421,23 @@ private fun HomeScreen(
                         } else {
                             Icon(
                                 imageVector = Icons.Rounded.PowerSettingsNew,
-                                contentDescription = if (isConnected) "Kapat" else "Aç",
-                                tint = if (isConnected) EmeraldGlow else TextPrimary,
+                                contentDescription = if (isConnected) strings.btnStop else strings.btnStart,
+                                tint = if (isConnected) palette.emeraldGlow else palette.textPrimary,
                                 modifier = Modifier.size(54.dp)
                             )
                         }
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
                             text = when (vpnState.status) {
-                                ConnectionStatus.CONNECTED -> "KAPAT"
-                                ConnectionStatus.CONNECTING -> "BAĞLANIYOR"
-                                ConnectionStatus.STOPPING -> "DURDURULUYOR"
-                                else -> "BAŞLAT"
+                                ConnectionStatus.CONNECTED -> strings.btnStop
+                                ConnectionStatus.CONNECTING -> strings.btnConnecting
+                                ConnectionStatus.STOPPING -> strings.btnStopping
+                                else -> strings.btnStart
                             },
                             fontWeight = FontWeight.Bold,
                             fontSize = 15.sp,
                             letterSpacing = 1.sp,
-                            color = if (isConnected) EmeraldGlow else TextPrimary
+                            color = if (isConnected) palette.emeraldGlow else palette.textPrimary
                         )
                     }
                 }
@@ -424,21 +448,43 @@ private fun HomeScreen(
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
                     text = when (vpnState.status) {
-                        ConnectionStatus.CONNECTED -> "Özgür Erişim Aktif • ${formatDuration(elapsedSeconds)}"
-                        ConnectionStatus.CONNECTING -> "Yerel tünel ve şifreli DNS hazırlanıyor..."
-                        ConnectionStatus.STOPPING -> "Bağlantı kapatılıyor..."
-                        ConnectionStatus.ERROR -> "Bağlantı başlatılamadı"
-                        ConnectionStatus.DISCONNECTED -> "Başlatmak için butona dokunun"
+                        ConnectionStatus.CONNECTED -> "${strings.stateConnectedPrefix} • ${formatDuration(elapsedSeconds)}"
+                        ConnectionStatus.CONNECTING -> strings.stateConnecting
+                        ConnectionStatus.STOPPING -> strings.stateStopping
+                        ConnectionStatus.ERROR -> strings.stateError
+                        ConnectionStatus.DISCONNECTED -> strings.stateDisconnected
                     },
                     style = MaterialTheme.typography.titleMedium,
-                    color = if (isConnected) EmeraldGlow else TextPrimary
+                    color = if (isConnected) palette.emeraldGlow else palette.textPrimary
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Uzak VPN sunucusu yok • Doğrudan cihaz içi 1 ms split motoru",
+                    text = strings.zeroServerNote,
                     style = MaterialTheme.typography.labelMedium,
-                    color = TextSecondary
+                    color = palette.textSecondary
                 )
+                if (isConnected && settings.adBlockEnabled && settings.dohEnabled) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Surface(
+                        color = palette.emeraldPrimary.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(50),
+                        border = BorderStroke(1.dp, palette.emeraldPrimary.copy(alpha = 0.4f))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.Block, contentDescription = null, tint = palette.emeraldGlow, modifier = Modifier.size(14.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "${vpnState.blockedAdsCount} ${strings.adsBlockedSuffix}",
+                                color = palette.emeraldGlow,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -446,19 +492,19 @@ private fun HomeScreen(
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = RoseError.copy(alpha = 0.15f)),
-                    border = BorderStroke(1.dp, RoseError.copy(alpha = 0.5f)),
+                    colors = CardDefaults.cardColors(containerColor = palette.roseError.copy(alpha = 0.14f)),
+                    border = BorderStroke(1.dp, palette.roseError.copy(alpha = 0.5f)),
                     shape = RoundedCornerShape(14.dp)
                 ) {
                     Row(
                         modifier = Modifier.padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Rounded.Warning, contentDescription = null, tint = RoseError)
+                        Icon(Icons.Rounded.Warning, contentDescription = null, tint = palette.roseError)
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
                             text = vpnState.errorMessage,
-                            color = TextPrimary,
+                            color = palette.textPrimary,
                             style = MaterialTheme.typography.bodyMedium
                         )
                     }
@@ -466,12 +512,12 @@ private fun HomeScreen(
             }
         }
 
-        // Live Traffic Stats Card
+        // Live Traffic Stats
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = SurfaceCard),
-                border = BorderStroke(1.dp, BorderSubtle),
+                colors = CardDefaults.cardColors(containerColor = palette.surfaceCard),
+                border = BorderStroke(1.dp, palette.borderSubtle),
                 shape = RoundedCornerShape(16.dp)
             ) {
                 Row(
@@ -482,30 +528,30 @@ private fun HomeScreen(
                 ) {
                     TrafficColumn(
                         icon = Icons.Rounded.ArrowDownward,
-                        tint = EmeraldGlow,
-                        label = "İndirme",
-                        speedText = "${formatBytes(vpnState.stats.rxBytesPerSec)}/sn",
-                        totalText = "Toplam ${formatBytes(vpnState.stats.rxBytes)}"
+                        tint = palette.emeraldGlow,
+                        label = strings.download,
+                        speedText = "${formatBytes(vpnState.stats.rxBytesPerSec)}/s",
+                        totalText = "${strings.total} ${formatBytes(vpnState.stats.rxBytes)}"
                     )
                     TrafficColumn(
                         icon = Icons.Rounded.ArrowUpward,
-                        tint = SkyAccent,
-                        label = "Yükleme",
-                        speedText = "${formatBytes(vpnState.stats.txBytesPerSec)}/sn",
-                        totalText = "Toplam ${formatBytes(vpnState.stats.txBytes)}"
+                        tint = palette.skyAccent,
+                        label = strings.upload,
+                        speedText = "${formatBytes(vpnState.stats.txBytesPerSec)}/s",
+                        totalText = "${strings.total} ${formatBytes(vpnState.stats.txBytes)}"
                     )
                 }
             }
         }
 
-        // Active Profile & DNS Summary
+        // Active Profile & DNS
         item {
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable(onClick = onOpenProfiles),
-                colors = CardDefaults.cardColors(containerColor = SurfaceCard),
-                border = BorderStroke(1.dp, BorderSubtle),
+                colors = CardDefaults.cardColors(containerColor = palette.surfaceCard),
+                border = BorderStroke(1.dp, palette.borderSubtle),
                 shape = RoundedCornerShape(16.dp)
             ) {
                 Column(
@@ -513,37 +559,33 @@ private fun HomeScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.Bolt, contentDescription = null, tint = EmeraldPrimary)
+                        Icon(Icons.Rounded.Bolt, contentDescription = null, tint = palette.emeraldPrimary)
                         Spacer(modifier = Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = if (settings.separateMobileProfile) {
-                                    "Aktif DPI Profili (Wi-Fi / Mobil Otomatik)"
-                                } else {
-                                    "Aktif DPI Profili"
-                                },
+                                text = if (settings.separateMobileProfile) strings.activeProfileAutoLabel else strings.activeProfileLabel,
                                 style = MaterialTheme.typography.labelMedium,
-                                color = TextSecondary
+                                color = palette.textSecondary
                             )
-                            Text(activeProfile.name, style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                            Text(activeProfile.name, style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
                         }
-                        Text("Değiştir", color = SkyAccent, style = MaterialTheme.typography.labelMedium)
+                        Text(strings.change, color = palette.skyAccent, style = MaterialTheme.typography.labelMedium)
                     }
-                    HorizontalDivider(color = BorderSubtle)
+                    HorizontalDivider(color = palette.borderSubtle)
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.Dns, contentDescription = null, tint = SkyAccent)
+                        Icon(Icons.Rounded.Dns, contentDescription = null, tint = palette.skyAccent)
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
-                            Text("DNS Koruması", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
+                            Text(strings.dnsProtection, style = MaterialTheme.typography.labelMedium, color = palette.textSecondary)
                             Text(
                                 text = if (settings.dohEnabled) {
-                                    if (activeDns.isCustom) "Özel DoH • ${settings.customDohUrl.ifBlank { "1.1.1.1" }}"
-                                    else "${activeDns.name} • Şifreli DoH"
+                                    if (activeDns.isCustom) "DoH • ${settings.customDohUrl.ifBlank { "1.1.1.1" }}"
+                                    else "${activeDns.name} • DoH"
                                 } else {
-                                    "${activeDns.fallbackPlainIp} (Standart)"
+                                    activeDns.fallbackPlainIp
                                 },
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = TextPrimary,
+                                color = palette.textPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -553,12 +595,12 @@ private fun HomeScreen(
             }
         }
 
-        // Live Access & Ping Diagnostics Card
+        // Diagnostics Card: Live Access Test + Before/After Comparison
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = SurfaceCard),
-                border = BorderStroke(1.dp, BorderSubtle),
+                colors = CardDefaults.cardColors(containerColor = palette.surfaceCard),
+                border = BorderStroke(1.dp, palette.borderSubtle),
                 shape = RoundedCornerShape(16.dp)
             ) {
                 Column(
@@ -571,99 +613,172 @@ private fun HomeScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.NetworkCheck, contentDescription = null, tint = EmeraldGlow)
+                            Icon(Icons.Rounded.NetworkCheck, contentDescription = null, tint = palette.emeraldGlow)
                             Spacer(modifier = Modifier.width(8.dp))
-                            Column {
-                                Text("Canlı Erişim & Ping Testi", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
-                                Text(
-                                    text = if (isConnected) "Aktif OpenDPI tüneli üzerinden ölçer" else "Doğrudan ağ bağlantısı üzerinden ölçer",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = TextSecondary
-                                )
-                            }
+                            Text(strings.diagnosticsTitle, style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
                         }
                     }
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        OutlinedTextField(
-                            value = customSite,
-                            onValueChange = { customSite = it },
-                            placeholder = { Text("İsteğe bağlı site (ör. x.com)", fontSize = 13.sp) },
-                            singleLine = true,
+                        FilterChip(
+                            selected = !compareMode,
+                            onClick = { compareMode = false },
+                            label = { Text(strings.diagnosticsLiveMode, fontSize = 12.sp) },
                             modifier = Modifier.weight(1f)
                         )
-                        Button(
-                            onClick = { onRunLiveAccessTest(customSite) },
-                            enabled = !isRunningDiagnostics,
-                            shape = RoundedCornerShape(12.dp),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
-                        ) {
-                            if (isRunningDiagnostics) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    strokeWidth = 2.dp,
-                                    color = DeepBackground
-                                )
-                            } else {
-                                Text("Test Et", fontWeight = FontWeight.Bold)
-                            }
-                        }
+                        FilterChip(
+                            selected = compareMode,
+                            onClick = { compareMode = true },
+                            label = { Text(strings.diagnosticsCompareMode, fontSize = 12.sp) },
+                            modifier = Modifier.weight(1f)
+                        )
                     }
 
-                    if (diagnosticResults.isNotEmpty()) {
-                        HorizontalDivider(color = BorderSubtle)
-                        diagnosticResults.forEach { res ->
+                    if (!compareMode) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedTextField(
+                                value = customSite,
+                                onValueChange = { customSite = it },
+                                placeholder = { Text(strings.customSitePlaceholder, fontSize = 13.sp) },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Button(
+                                onClick = { onRunLiveAccessTest(customSite) },
+                                enabled = !isRunningDiagnostics,
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
+                            ) {
+                                if (isRunningDiagnostics) {
+                                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                } else {
+                                    Text(strings.testNow, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+
+                        if (diagnosticResults.isNotEmpty()) {
+                            HorizontalDivider(color = palette.borderSubtle)
+                            diagnosticResults.forEach { res ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(palette.surfaceCardVariant)
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        when {
+                                            res.isTesting -> CircularProgressIndicator(
+                                                modifier = Modifier.size(16.dp),
+                                                strokeWidth = 2.dp,
+                                                color = palette.skyAccent
+                                            )
+                                            res.reachable -> Icon(
+                                                Icons.Rounded.CheckCircle,
+                                                contentDescription = null,
+                                                tint = palette.emeraldGlow,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            else -> Icon(
+                                                Icons.Rounded.ErrorOutline,
+                                                contentDescription = null,
+                                                tint = palette.roseError,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(res.name, color = palette.textPrimary, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                    }
+                                    Text(
+                                        text = when {
+                                            res.isTesting -> strings.measuringText
+                                            res.reachable -> "${res.latencyMs} ms"
+                                            else -> strings.blockedText
+                                        },
+                                        color = when {
+                                            res.isTesting -> palette.textSecondary
+                                            res.reachable -> palette.emeraldGlow
+                                            else -> palette.roseError
+                                        },
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        Button(
+                            onClick = onRunBeforeAfter,
+                            enabled = !isRunningComparison,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            if (isRunningComparison) {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(strings.measuringText, fontWeight = FontWeight.Bold)
+                            } else {
+                                Text(strings.compareBeforeAfter, fontWeight = FontWeight.Bold)
+                            }
+                        }
+
+                        if (beforeAfterResults.isNotEmpty()) {
+                            HorizontalDivider(color = palette.borderSubtle)
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(SurfaceCardVariant)
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
+                                    .padding(horizontal = 8.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    when {
-                                        res.isTesting -> CircularProgressIndicator(
-                                            modifier = Modifier.size(16.dp),
-                                            strokeWidth = 2.dp,
-                                            color = SkyAccent
-                                        )
-                                        res.reachable -> Icon(
-                                            Icons.Rounded.CheckCircle,
-                                            contentDescription = null,
-                                            tint = EmeraldGlow,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        else -> Icon(
-                                            Icons.Rounded.ErrorOutline,
-                                            contentDescription = null,
-                                            tint = RoseError,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(res.name, color = TextPrimary, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                Text("Hedef", color = palette.textSecondary, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1.2f))
+                                Text(strings.directHeader, color = palette.textSecondary, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
+                                Text(strings.openDpiHeader, color = palette.emeraldGlow, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                            }
+                            beforeAfterResults.forEach { res ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(palette.surfaceCardVariant)
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(res.name, color = palette.textPrimary, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1.2f))
+                                    Text(
+                                        text = when {
+                                            res.isTesting -> "..."
+                                            res.directReachable -> "${res.directLatencyMs} ms"
+                                            else -> strings.blockedText
+                                        },
+                                        color = if (res.directReachable) palette.textSecondary else palette.roseError,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 12.sp,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text(
+                                        text = when {
+                                            res.isTesting -> "..."
+                                            res.bypassReachable -> "${res.bypassLatencyMs} ms"
+                                            else -> strings.blockedText
+                                        },
+                                        color = if (res.bypassReachable) palette.emeraldGlow else palette.roseError,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp,
+                                        modifier = Modifier.weight(1f)
+                                    )
                                 }
-                                Text(
-                                    text = when {
-                                        res.isTesting -> "Ölçülüyor..."
-                                        res.reachable -> "${res.latencyMs} ms"
-                                        else -> "Erişilemedi"
-                                    },
-                                    color = when {
-                                        res.isTesting -> TextSecondary
-                                        res.reachable -> EmeraldGlow
-                                        else -> RoseError
-                                    },
-                                    fontFamily = FontFamily.Monospace,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 13.sp
-                                )
                             }
                         }
                     }
@@ -679,13 +794,13 @@ private fun HomeScreen(
                     .fillMaxWidth()
                     .height(50.dp),
                 shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, SkyAccent.copy(alpha = 0.6f))
+                border = BorderStroke(1.dp, palette.skyAccent.copy(alpha = 0.6f))
             ) {
-                Icon(Icons.Rounded.Speed, contentDescription = null, tint = SkyAccent)
+                Icon(Icons.Rounded.Speed, contentDescription = null, tint = palette.skyAccent)
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "Ağım İçin En İyi Profili Otomatik Bul",
-                    color = TextPrimary,
+                    text = strings.findBestProfileBtn,
+                    color = palette.textPrimary,
                     fontWeight = FontWeight.Medium
                 )
             }
@@ -695,31 +810,33 @@ private fun HomeScreen(
 
 @Composable
 private fun NetworkBadge(kind: NetworkKind) {
+    val palette = LocalOpenDpiPalette.current
     val icon = if (kind == NetworkKind.WIFI) Icons.Rounded.Wifi else Icons.Rounded.CellTower
     Surface(
-        color = SkyAccent.copy(alpha = 0.14f),
+        color = palette.skyAccent.copy(alpha = 0.14f),
         shape = RoundedCornerShape(50),
-        border = BorderStroke(1.dp, SkyAccent.copy(alpha = 0.4f))
+        border = BorderStroke(1.dp, palette.skyAccent.copy(alpha = 0.4f))
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(icon, contentDescription = null, tint = SkyAccent, modifier = Modifier.size(14.dp))
+            Icon(icon, contentDescription = null, tint = palette.skyAccent, modifier = Modifier.size(14.dp))
             Spacer(modifier = Modifier.width(4.dp))
-            Text(kind.label, color = SkyAccent, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+            Text(kind.label, color = palette.skyAccent, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
         }
     }
 }
 
 @Composable
-private fun StatusChip(status: ConnectionStatus) {
+private fun StatusChip(status: ConnectionStatus, strings: AppStrings) {
+    val palette = LocalOpenDpiPalette.current
     val (bg, fg, label) = when (status) {
-        ConnectionStatus.CONNECTED -> Triple(EmeraldPrimary.copy(alpha = 0.18f), EmeraldGlow, "AKTİF")
-        ConnectionStatus.CONNECTING -> Triple(AmberWarning.copy(alpha = 0.18f), AmberWarning, "BAĞLANIYOR")
-        ConnectionStatus.STOPPING -> Triple(AmberWarning.copy(alpha = 0.18f), AmberWarning, "DURDURULUYOR")
-        ConnectionStatus.ERROR -> Triple(RoseError.copy(alpha = 0.18f), RoseError, "HATA")
-        ConnectionStatus.DISCONNECTED -> Triple(SurfaceCardVariant, TextSecondary, "KAPALI")
+        ConnectionStatus.CONNECTED -> Triple(palette.emeraldPrimary.copy(alpha = 0.18f), palette.emeraldGlow, strings.statusActive)
+        ConnectionStatus.CONNECTING -> Triple(palette.amberWarning.copy(alpha = 0.18f), palette.amberWarning, strings.statusConnecting)
+        ConnectionStatus.STOPPING -> Triple(palette.amberWarning.copy(alpha = 0.18f), palette.amberWarning, strings.statusStopping)
+        ConnectionStatus.ERROR -> Triple(palette.roseError.copy(alpha = 0.18f), palette.roseError, strings.statusError)
+        ConnectionStatus.DISCONNECTED -> Triple(palette.surfaceCardVariant, palette.textSecondary, strings.statusOff)
     }
     Surface(
         color = bg,
@@ -744,20 +861,22 @@ private fun TrafficColumn(
     speedText: String,
     totalText: String
 ) {
+    val palette = LocalOpenDpiPalette.current
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
             Spacer(modifier = Modifier.width(4.dp))
-            Text(label, style = MaterialTheme.typography.labelMedium, color = TextSecondary)
+            Text(label, style = MaterialTheme.typography.labelMedium, color = palette.textSecondary)
         }
         Spacer(modifier = Modifier.height(4.dp))
-        Text(speedText, style = MaterialTheme.typography.titleMedium, color = TextPrimary)
-        Text(totalText, style = MaterialTheme.typography.labelMedium, color = TextSecondary)
+        Text(speedText, style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
+        Text(totalText, style = MaterialTheme.typography.labelMedium, color = palette.textSecondary)
     }
 }
 
 @Composable
 private fun ProfilesScreen(
+    strings: AppStrings,
     settings: AppSettings,
     testResults: List<ProfileTestResult>,
     isTesting: Boolean,
@@ -767,6 +886,7 @@ private fun ProfilesScreen(
     onUpdateCustomArgs: (String) -> Unit,
     onRunAutoTest: () -> Unit
 ) {
+    val palette = LocalOpenDpiPalette.current
     var customDraft by remember(settings.customProfileArgs) { mutableStateOf(settings.customProfileArgs) }
     var editingMobileTarget by remember { mutableStateOf(false) }
 
@@ -782,20 +902,16 @@ private fun ProfilesScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Text("DPI Bypass Profilleri", style = MaterialTheme.typography.headlineLarge, color = TextPrimary)
-            Text(
-                text = "İnternet sağlayıcınıza (Türk Telekom, Superonline, Vodafone, TurkNet vb.) uygun profili seçin veya otomatik test edin.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = TextSecondary
-            )
+            Text(strings.profilesTitle, style = MaterialTheme.typography.headlineLarge, color = palette.textPrimary)
+            Text(strings.profilesDesc, style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary)
         }
 
         // Auto-tester card
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = SurfaceCardVariant),
-                border = BorderStroke(1.dp, SkyAccent.copy(alpha = 0.4f)),
+                colors = CardDefaults.cardColors(containerColor = palette.surfaceCardVariant),
+                border = BorderStroke(1.dp, palette.skyAccent.copy(alpha = 0.4f)),
                 shape = RoundedCornerShape(16.dp)
             ) {
                 Column(
@@ -803,62 +919,54 @@ private fun ProfilesScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.Speed, contentDescription = null, tint = SkyAccent)
+                        Icon(Icons.Rounded.Speed, contentDescription = null, tint = palette.skyAccent)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Otomatik Ağ Testi", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                        Text(strings.autoTestTitle, style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
                     }
-                    Text(
-                        text = "Tüm hazır profilleri Discord, Roblox ve genel HTTPS hedeflerinde gerçek zamanlı dener ve en hızlı çalışanı bulur.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondary
-                    )
+                    Text(strings.autoTestDesc, style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary)
                     Button(
                         onClick = onRunAutoTest,
                         enabled = !isTesting,
                         modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = SkyAccent, contentColor = DeepBackground),
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.skyAccent, contentColor = palette.background),
                         shape = RoundedCornerShape(12.dp)
                     ) {
                         if (isTesting) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                color = DeepBackground,
-                                strokeWidth = 2.dp
-                            )
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), color = palette.background, strokeWidth = 2.dp)
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Profiller Test Ediliyor...", fontWeight = FontWeight.Bold)
+                            Text(strings.testingProfiles, fontWeight = FontWeight.Bold)
                         } else {
-                            Text("Şimdi Test Et", fontWeight = FontWeight.Bold)
+                            Text(strings.runAutoTestNow, fontWeight = FontWeight.Bold)
                         }
                     }
 
                     if (testResults.isNotEmpty()) {
-                        HorizontalDivider(color = BorderSubtle)
+                        HorizontalDivider(color = palette.borderSubtle)
                         testResults.forEach { res ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(SurfaceCard)
+                                    .background(palette.surfaceCard)
                                     .padding(horizontal = 12.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(res.profileName, color = TextPrimary, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                    Text(res.profileName, color = palette.textPrimary, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                                     val subtitle = when {
-                                        res.isTesting -> "Test ediliyor..."
-                                        res.passedCount > 0 -> "${res.passedCount}/${res.totalCount} başarılı • ort. ${res.averageLatencyMs} ms"
-                                        else -> "0/${res.totalCount} başarılı"
+                                        res.isTesting -> strings.measuringText
+                                        res.passedCount > 0 -> "${res.passedCount}/${res.totalCount} • ${res.averageLatencyMs} ms"
+                                        else -> "0/${res.totalCount}"
                                     }
                                     Text(
                                         text = subtitle,
-                                        color = if (res.passedCount == res.totalCount) EmeraldGlow else TextSecondary,
+                                        color = if (res.passedCount == res.totalCount) palette.emeraldGlow else palette.textSecondary,
                                         style = MaterialTheme.typography.labelMedium
                                     )
                                 }
                                 if (res.isTesting) {
-                                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = SkyAccent)
+                                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = palette.skyAccent)
                                 } else if (res.passedCount > 0) {
                                     OutlinedButton(
                                         onClick = {
@@ -872,7 +980,7 @@ private fun ProfilesScreen(
                                         shape = RoundedCornerShape(8.dp)
                                     ) {
                                         Text(
-                                            if (activeSelectionId == res.profileId) "Seçili" else "Uygula",
+                                            if (activeSelectionId == res.profileId) strings.selected else strings.apply,
                                             fontSize = 12.sp
                                         )
                                     }
@@ -884,18 +992,18 @@ private fun ProfilesScreen(
             }
         }
 
-        // Per-network Wi-Fi / Mobile auto-switch card
+        // Per-network Wi-Fi / Mobile auto-switch
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = SurfaceCard),
-                border = BorderStroke(1.dp, BorderSubtle),
+                colors = CardDefaults.cardColors(containerColor = palette.surfaceCard),
+                border = BorderStroke(1.dp, palette.borderSubtle),
                 shape = RoundedCornerShape(16.dp)
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SettingSwitchRow(
-                        title = "Wi-Fi ve Mobil Veri İçin Ayrı Profil",
-                        subtitle = "Ev Wi-Fi'sinden mobil veriye geçince profil otomatik değişir",
+                        title = strings.separateMobileTitle,
+                        subtitle = strings.separateMobileDesc,
                         checked = settings.separateMobileProfile,
                         onCheckedChange = {
                             onSeparateMobileToggle(it)
@@ -941,11 +1049,11 @@ private fun ProfilesScreen(
                     .fillMaxWidth()
                     .clickable(onClick = onPick),
                 colors = CardDefaults.cardColors(
-                    containerColor = if (selected) EmeraldPrimary.copy(alpha = 0.14f) else SurfaceCard
+                    containerColor = if (selected) palette.emeraldPrimary.copy(alpha = 0.14f) else palette.surfaceCard
                 ),
                 border = BorderStroke(
                     width = if (selected) 1.5.dp else 1.dp,
-                    color = if (selected) EmeraldPrimary else BorderSubtle
+                    color = if (selected) palette.emeraldPrimary else palette.borderSubtle
                 ),
                 shape = RoundedCornerShape(14.dp)
             ) {
@@ -954,11 +1062,11 @@ private fun ProfilesScreen(
                         RadioButton(selected = selected, onClick = onPick)
                         Spacer(modifier = Modifier.width(6.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(profile.name, style = MaterialTheme.typography.titleMedium, color = TextPrimary)
-                            Text(profile.subtitle, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                            Text(profile.name, style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
+                            Text(profile.subtitle, style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary)
                         }
                         if (selected) {
-                            Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = EmeraldGlow)
+                            Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = palette.emeraldGlow)
                         }
                     }
 
@@ -967,9 +1075,9 @@ private fun ProfilesScreen(
                         OutlinedTextField(
                             value = customDraft,
                             onValueChange = { customDraft = it },
-                            label = { Text("ciadpi parametreleri") },
+                            label = { Text("ciadpi") },
                             modifier = Modifier.fillMaxWidth(),
-                            textStyle = MaterialTheme.typography.bodySmall.copy(color = TextPrimary),
+                            textStyle = MaterialTheme.typography.bodySmall.copy(color = palette.textPrimary),
                             singleLine = false,
                             maxLines = 4
                         )
@@ -979,7 +1087,7 @@ private fun ProfilesScreen(
                             modifier = Modifier.align(Alignment.End),
                             shape = RoundedCornerShape(10.dp)
                         ) {
-                            Text("Parametreleri Kaydet")
+                            Text(strings.saveParams)
                         }
                     }
                 }
@@ -988,9 +1096,12 @@ private fun ProfilesScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SettingsScreen(
+    strings: AppStrings,
     settings: AppSettings,
+    vpnState: VpnRuntimeState,
     installedApps: List<InstalledAppItem>,
     appsLoading: Boolean,
     dnsBenchmarks: List<DnsBenchmarkResult>,
@@ -998,6 +1109,13 @@ private fun SettingsScreen(
     batteryExempt: Boolean,
     onRefreshBattery: () -> Unit,
     onLoadApps: () -> Unit,
+    onThemeChange: (ThemeMode) -> Unit,
+    onLanguageChange: (AppLanguage) -> Unit,
+    onAdBlockToggle: (Boolean) -> Unit,
+    onAddCustomBlockedDomain: (String) -> Unit,
+    onRemoveCustomBlockedDomain: (String) -> Unit,
+    onAddExcludedDomain: (String) -> Unit,
+    onRemoveExcludedDomain: (String) -> Unit,
     onDohToggle: (Boolean) -> Unit,
     onHijackDnsToggle: (Boolean) -> Unit,
     onSelectDnsProvider: (String) -> Unit,
@@ -1012,12 +1130,15 @@ private fun SettingsScreen(
     onExportConfig: () -> String,
     onImportConfig: (String) -> Unit
 ) {
+    val palette = LocalOpenDpiPalette.current
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
 
     var searchQuery by remember { mutableStateOf("") }
     var showSystemApps by remember { mutableStateOf(false) }
     var customDohDraft by remember(settings.customDohUrl) { mutableStateOf(settings.customDohUrl) }
+    var newExcludedDomain by remember { mutableStateOf("") }
+    var newBlockedDomain by remember { mutableStateOf("") }
     var showImportDialog by remember { mutableStateOf(false) }
     var importText by remember { mutableStateOf("") }
 
@@ -1048,16 +1169,16 @@ private fun SettingsScreen(
     if (showImportDialog) {
         AlertDialog(
             onDismissRequest = { showImportDialog = false },
-            containerColor = SurfaceCard,
-            title = { Text("Yapılandırma İçe Aktar", color = TextPrimary) },
+            containerColor = palette.surfaceCard,
+            title = { Text(strings.importBtn, color = palette.textPrimary) },
             text = {
                 OutlinedTextField(
                     value = importText,
                     onValueChange = { importText = it },
-                    label = { Text("OpenDPI JSON yapıştırın") },
+                    label = { Text("OpenDPI JSON") },
                     modifier = Modifier.fillMaxWidth(),
                     maxLines = 8,
-                    textStyle = MaterialTheme.typography.bodySmall.copy(color = TextPrimary)
+                    textStyle = MaterialTheme.typography.bodySmall.copy(color = palette.textPrimary)
                 )
             },
             confirmButton = {
@@ -1066,12 +1187,12 @@ private fun SettingsScreen(
                     showImportDialog = false
                     importText = ""
                 }) {
-                    Text("Uygula")
+                    Text(strings.apply)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showImportDialog = false }) {
-                    Text("İptal")
+                    Text("İptal / Cancel")
                 }
             }
         )
@@ -1083,17 +1204,57 @@ private fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            Text("Ayarlar", style = MaterialTheme.typography.headlineLarge, color = TextPrimary)
+            Text(strings.settingsTitle, style = MaterialTheme.typography.headlineLarge, color = palette.textPrimary)
         }
 
-        // Battery Optimization Protection Card
+        // Appearance & Language
+        item {
+            SectionCard(title = strings.appearanceLangTitle) {
+                Text(strings.themeLabel, style = MaterialTheme.typography.labelMedium, color = palette.textSecondary)
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = settings.themeMode == ThemeMode.DARK,
+                        onClick = { onThemeChange(ThemeMode.DARK) },
+                        label = { Text(strings.themeDark, fontSize = 12.sp) }
+                    )
+                    FilterChip(
+                        selected = settings.themeMode == ThemeMode.LIGHT,
+                        onClick = { onThemeChange(ThemeMode.LIGHT) },
+                        label = { Text(strings.themeLight, fontSize = 12.sp) }
+                    )
+                    FilterChip(
+                        selected = settings.themeMode == ThemeMode.SYSTEM,
+                        onClick = { onThemeChange(ThemeMode.SYSTEM) },
+                        label = { Text(strings.themeSystem, fontSize = 12.sp) }
+                    )
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(strings.languageLabel, style = MaterialTheme.typography.labelMedium, color = palette.textSecondary)
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = settings.appLanguage == AppLanguage.TR,
+                        onClick = { onLanguageChange(AppLanguage.TR) },
+                        label = { Text("Türkçe", fontSize = 12.sp) }
+                    )
+                    FilterChip(
+                        selected = settings.appLanguage == AppLanguage.EN,
+                        onClick = { onLanguageChange(AppLanguage.EN) },
+                        label = { Text("English", fontSize = 12.sp) }
+                    )
+                }
+            }
+        }
+
+        // Battery Optimization Card
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(
-                    containerColor = if (batteryExempt) EmeraldPrimary.copy(alpha = 0.12f) else AmberWarning.copy(alpha = 0.12f)
+                    containerColor = if (batteryExempt) palette.emeraldPrimary.copy(alpha = 0.12f) else palette.amberWarning.copy(alpha = 0.12f)
                 ),
-                border = BorderStroke(1.dp, if (batteryExempt) EmeraldPrimary.copy(alpha = 0.5f) else AmberWarning.copy(alpha = 0.5f)),
+                border = BorderStroke(1.dp, if (batteryExempt) palette.emeraldPrimary.copy(alpha = 0.5f) else palette.amberWarning.copy(alpha = 0.5f)),
                 shape = RoundedCornerShape(16.dp)
             ) {
                 Row(
@@ -1103,23 +1264,19 @@ private fun SettingsScreen(
                     Icon(
                         Icons.Rounded.BatteryChargingFull,
                         contentDescription = null,
-                        tint = if (batteryExempt) EmeraldGlow else AmberWarning
+                        tint = if (batteryExempt) palette.emeraldGlow else palette.amberWarning
                     )
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (batteryExempt) "Arka Plan Koruması Aktif" else "Pil Kısıtlaması Bağlantıyı Kesebilir",
+                            text = if (batteryExempt) strings.batteryActiveTitle else strings.batteryWarnTitle,
                             style = MaterialTheme.typography.titleMedium,
-                            color = TextPrimary
+                            color = palette.textPrimary
                         )
                         Text(
-                            text = if (batteryExempt) {
-                                "Android, Roblox veya Discord kullanırken OpenDPI'ı kapatmaz."
-                            } else {
-                                "Xiaomi/Samsung gibi cihazlarda arka planda kesilmemesi için pil kısıtlamasını kaldırın."
-                            },
+                            text = if (batteryExempt) strings.batteryActiveDesc else strings.batteryWarnDesc,
                             style = MaterialTheme.typography.labelMedium,
-                            color = TextSecondary
+                            color = palette.textSecondary
                         )
                     }
                     if (!batteryExempt) {
@@ -1136,7 +1293,111 @@ private fun SettingsScreen(
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                             shape = RoundedCornerShape(10.dp)
                         ) {
-                            Text("Kaldır", fontSize = 12.sp)
+                            Text(strings.removeLimit, fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Zero-Latency DNS AdBlocker
+        item {
+            SectionCard(title = strings.adBlockTitle) {
+                SettingSwitchRow(
+                    title = strings.adBlockToggleTitle,
+                    subtitle = strings.adBlockToggleDesc,
+                    checked = settings.adBlockEnabled,
+                    onCheckedChange = onAdBlockToggle
+                )
+                if (settings.adBlockEnabled) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "${vpnState.blockedAdsCount} ${strings.adsBlockedSuffix}",
+                        color = palette.emeraldGlow,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = newBlockedDomain,
+                            onValueChange = { newBlockedDomain = it },
+                            placeholder = { Text(strings.addDomainPlaceholder, fontSize = 12.sp) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Button(
+                            onClick = {
+                                if (newBlockedDomain.isNotBlank()) {
+                                    onAddCustomBlockedDomain(newBlockedDomain)
+                                    newBlockedDomain = ""
+                                }
+                            },
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text(strings.addBtn)
+                        }
+                    }
+                    if (settings.customBlockedDomains.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            settings.customBlockedDomains.sorted().forEach { domain ->
+                                InputChip(
+                                    selected = false,
+                                    onClick = { onRemoveCustomBlockedDomain(domain) },
+                                    label = { Text(domain, fontSize = 12.sp) },
+                                    trailingIcon = { Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(14.dp)) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Excluded Domains (DPI Bypass Whitelist)
+        item {
+            SectionCard(title = strings.excludedDomainsTitle) {
+                Text(strings.excludedDomainsDesc, style = MaterialTheme.typography.labelMedium, color = palette.textSecondary)
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = newExcludedDomain,
+                        onValueChange = { newExcludedDomain = it },
+                        placeholder = { Text("banka.com.tr", fontSize = 12.sp) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Button(
+                        onClick = {
+                            if (newExcludedDomain.isNotBlank()) {
+                                onAddExcludedDomain(newExcludedDomain)
+                                newExcludedDomain = ""
+                            }
+                        },
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text(strings.addBtn)
+                    }
+                }
+                if (settings.excludedDomains.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        settings.excludedDomains.sorted().forEach { domain ->
+                            InputChip(
+                                selected = false,
+                                onClick = { onRemoveExcludedDomain(domain) },
+                                label = { Text(domain, fontSize = 12.sp) },
+                                trailingIcon = { Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(14.dp)) }
+                            )
                         }
                     }
                 }
@@ -1145,30 +1406,30 @@ private fun SettingsScreen(
 
         // DNS Settings + Benchmark
         item {
-            SectionCard(title = "Şifreli DNS (DoH) Koruması") {
+            SectionCard(title = strings.dnsSectionTitle) {
                 SettingSwitchRow(
-                    title = "Dahili Şifreli DNS (DoH)",
-                    subtitle = "İSS DNS engellemelerini ve sahte IP yönlendirmelerini tamamen aşar",
+                    title = strings.dohToggleTitle,
+                    subtitle = strings.dohToggleDesc,
                     checked = settings.dohEnabled,
                     onCheckedChange = onDohToggle
                 )
                 if (settings.dohEnabled) {
-                    HorizontalDivider(color = BorderSubtle, modifier = Modifier.padding(vertical = 6.dp))
+                    HorizontalDivider(color = palette.borderSubtle, modifier = Modifier.padding(vertical = 6.dp))
                     SettingSwitchRow(
-                        title = "Tüm Port 53 DNS İsteklerini Şifrele",
-                        subtitle = "Kendi DNS'ini kullanan oyun ve uygulamaları da korur",
+                        title = strings.hijackDnsTitle,
+                        subtitle = strings.hijackDnsDesc,
                         checked = settings.hijackAllDns,
                         onCheckedChange = onHijackDnsToggle
                     )
                 }
-                HorizontalDivider(color = BorderSubtle, modifier = Modifier.padding(vertical = 8.dp))
+                HorizontalDivider(color = palette.borderSubtle, modifier = Modifier.padding(vertical = 8.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("DNS Sağlayıcı", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
+                    Text(strings.dnsProviderLabel, style = MaterialTheme.typography.labelMedium, color = palette.textSecondary)
                     OutlinedButton(
                         onClick = onRunDnsBenchmark,
                         enabled = !isBenchmarkingDns,
@@ -1176,13 +1437,13 @@ private fun SettingsScreen(
                         shape = RoundedCornerShape(10.dp)
                     ) {
                         if (isBenchmarkingDns) {
-                            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = SkyAccent)
+                            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = palette.skyAccent)
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Ölçülüyor...", fontSize = 12.sp)
+                            Text(strings.measuringText, fontSize = 12.sp)
                         } else {
-                            Icon(Icons.Rounded.Speed, contentDescription = null, modifier = Modifier.size(14.dp), tint = SkyAccent)
+                            Icon(Icons.Rounded.Speed, contentDescription = null, modifier = Modifier.size(14.dp), tint = palette.skyAccent)
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("En Hızlı DNS'i Bul", fontSize = 12.sp)
+                            Text(strings.findFastestDns, fontSize = 12.sp)
                         }
                     }
                 }
@@ -1204,13 +1465,13 @@ private fun SettingsScreen(
                     ) {
                         RadioButton(selected = chosen, onClick = { onSelectDnsProvider(provider.id) })
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(provider.name, color = TextPrimary, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                            Text(provider.subtitle, color = TextSecondary, style = MaterialTheme.typography.labelMedium)
+                            Text(provider.name, color = palette.textPrimary, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                            Text(provider.subtitle, color = palette.textSecondary, style = MaterialTheme.typography.labelMedium)
                         }
                         if (bench != null) {
                             Text(
-                                text = if (bench.reachable) "${bench.latencyMs} ms" else "Hata",
-                                color = if (bench.reachable) EmeraldGlow else RoseError,
+                                text = if (bench.reachable) "${bench.latencyMs} ms" else "Err",
+                                color = if (bench.reachable) palette.emeraldGlow else palette.roseError,
                                 fontFamily = FontFamily.Monospace,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 12.sp
@@ -1235,7 +1496,7 @@ private fun SettingsScreen(
                                 onClick = { onCustomDohUrlSave(customDohDraft) },
                                 shape = RoundedCornerShape(10.dp)
                             ) {
-                                Text("Kaydet")
+                                Text("OK")
                             }
                         }
                     }
@@ -1243,13 +1504,13 @@ private fun SettingsScreen(
             }
         }
 
-        // Split Tunneling with real app icons + quick chips
+        // Split Tunneling
         item {
-            SectionCard(title = "Uygulama Kapsamı (Split Tunneling)") {
+            SectionCard(title = strings.splitSectionTitle) {
                 val modes = listOf(
-                    Triple(SplitTunnelMode.ALL_APPS, "Tüm Uygulamalar (Önerilen)", "Cihazdaki tüm uygulama ve tarayıcılar özgür erişimden yararlanır"),
-                    Triple(SplitTunnelMode.EXCLUDE_SELECTED, "Seçilenleri Hariç Tut", "Seçtiğin uygulamalar hariç her şey OpenDPI'dan geçer"),
-                    Triple(SplitTunnelMode.INCLUDE_SELECTED, "Sadece Seçilen Uygulamalar", "Yalnızca işaretlediğin uygulamalar OpenDPI kullanır")
+                    Triple(SplitTunnelMode.ALL_APPS, strings.allAppsTitle, strings.allAppsDesc),
+                    Triple(SplitTunnelMode.EXCLUDE_SELECTED, strings.excludeAppsTitle, strings.excludeAppsDesc),
+                    Triple(SplitTunnelMode.INCLUDE_SELECTED, strings.includeAppsTitle, strings.includeAppsDesc)
                 )
                 modes.forEach { (mode, title, desc) ->
                     Row(
@@ -1262,8 +1523,8 @@ private fun SettingsScreen(
                     ) {
                         RadioButton(selected = settings.splitTunnelMode == mode, onClick = { onSplitModeChange(mode) })
                         Column {
-                            Text(title, color = TextPrimary, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                            Text(desc, color = TextSecondary, style = MaterialTheme.typography.labelMedium)
+                            Text(title, color = palette.textPrimary, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                            Text(desc, color = palette.textSecondary, style = MaterialTheme.typography.labelMedium)
                         }
                     }
                 }
@@ -1273,20 +1534,17 @@ private fun SettingsScreen(
                     OutlinedTextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
-                        placeholder = { Text("Uygulama ara (Discord, Roblox, Chrome...)") },
+                        placeholder = { Text(strings.searchAppsPlaceholder) },
                         leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     Spacer(modifier = Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(
                             selected = showSystemApps,
                             onClick = { showSystemApps = !showSystemApps },
-                            label = { Text("Sistem Uygulamaları", fontSize = 12.sp) }
+                            label = { Text(strings.systemAppsChip, fontSize = 12.sp) }
                         )
                         FilterChip(
                             selected = false,
@@ -1297,7 +1555,7 @@ private fun SettingsScreen(
                             FilterChip(
                                 selected = false,
                                 onClick = onClearSelectedApps,
-                                label = { Text("Temizle", fontSize = 12.sp) }
+                                label = { Text(strings.clearChip, fontSize = 12.sp) }
                             )
                         }
                     }
@@ -1309,13 +1567,13 @@ private fun SettingsScreen(
                                 .padding(16.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            CircularProgressIndicator(color = EmeraldPrimary)
+                            CircularProgressIndicator(color = palette.emeraldPrimary)
                         }
                     } else {
                         Text(
-                            text = "${settings.selectedPackages.size} seçili • ${filteredApps.size} uygulama listeleniyor",
+                            text = "${settings.selectedPackages.size} / ${filteredApps.size}",
                             style = MaterialTheme.typography.labelMedium,
-                            color = EmeraldGlow
+                            color = palette.emeraldGlow
                         )
                     }
                 }
@@ -1329,8 +1587,8 @@ private fun SettingsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { onTogglePackage(app.packageName) },
-                    colors = CardDefaults.cardColors(containerColor = SurfaceCard),
-                    border = BorderStroke(1.dp, if (checked) EmeraldPrimary else BorderSubtle),
+                    colors = CardDefaults.cardColors(containerColor = palette.surfaceCard),
+                    border = BorderStroke(1.dp, if (checked) palette.emeraldPrimary else palette.borderSubtle),
                     shape = RoundedCornerShape(12.dp)
                 ) {
                     Row(
@@ -1350,8 +1608,8 @@ private fun SettingsScreen(
                             Spacer(modifier = Modifier.width(10.dp))
                         }
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(app.label, color = TextPrimary, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(app.packageName, color = TextSecondary, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(app.label, color = palette.textPrimary, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(app.packageName, color = palette.textSecondary, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -1360,12 +1618,8 @@ private fun SettingsScreen(
 
         // Config Export / Import
         item {
-            SectionCard(title = "Yapılandırma Paylaş (JSON)") {
-                Text(
-                    text = "Çalışan profil ve DNS ayarlarını tek tıkla kopyalayıp arkadaşlarınla paylaşabilir veya başkasının ayarını içe aktarabilirsin.",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = TextSecondary
-                )
+            SectionCard(title = strings.configShareTitle) {
+                Text(strings.configShareDesc, style = MaterialTheme.typography.labelMedium, color = palette.textSecondary)
                 Spacer(modifier = Modifier.height(10.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1381,7 +1635,7 @@ private fun SettingsScreen(
                     ) {
                         Icon(Icons.Rounded.FileUpload, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Dışa Aktar")
+                        Text(strings.exportBtn)
                     }
                     OutlinedButton(
                         onClick = { showImportDialog = true },
@@ -1390,7 +1644,7 @@ private fun SettingsScreen(
                     ) {
                         Icon(Icons.Rounded.FileDownload, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("İçe Aktar")
+                        Text(strings.importBtn)
                     }
                 }
             }
@@ -1398,17 +1652,17 @@ private fun SettingsScreen(
 
         // General Settings
         item {
-            SectionCard(title = "Genel & Ağ") {
+            SectionCard(title = strings.generalSectionTitle) {
                 SettingSwitchRow(
-                    title = "IPv6 Desteği",
-                    subtitle = "İSS IPv6 üzerinden engelleme yapıyorsa kapatılması önerilir",
+                    title = strings.ipv6Title,
+                    subtitle = strings.ipv6Desc,
                     checked = settings.ipv6Enabled,
                     onCheckedChange = onIpv6Toggle
                 )
-                HorizontalDivider(color = BorderSubtle, modifier = Modifier.padding(vertical = 6.dp))
+                HorizontalDivider(color = palette.borderSubtle, modifier = Modifier.padding(vertical = 6.dp))
                 SettingSwitchRow(
-                    title = "Cihaz Açılınca Otomatik Başlat",
-                    subtitle = "Telefon yeniden başladığında OpenDPI'ı arka planda açar",
+                    title = strings.bootStartTitle,
+                    subtitle = strings.bootStartDesc,
                     checked = settings.autoStartOnBoot,
                     onCheckedChange = onAutoStartToggle
                 )
@@ -1419,14 +1673,15 @@ private fun SettingsScreen(
 
 @Composable
 private fun SectionCard(title: String, content: @Composable () -> Unit) {
+    val palette = LocalOpenDpiPalette.current
     Card(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = SurfaceCard),
-        border = BorderStroke(1.dp, BorderSubtle),
+        colors = CardDefaults.cardColors(containerColor = palette.surfaceCard),
+        border = BorderStroke(1.dp, palette.borderSubtle),
         shape = RoundedCornerShape(16.dp)
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, color = SkyAccent)
+            Text(title, style = MaterialTheme.typography.titleMedium, color = palette.skyAccent)
             Spacer(modifier = Modifier.height(10.dp))
             content()
         }
@@ -1440,14 +1695,15 @@ private fun SettingSwitchRow(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit
 ) {
+    val palette = LocalOpenDpiPalette.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(title, color = TextPrimary, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-            Text(subtitle, color = TextSecondary, style = MaterialTheme.typography.labelMedium)
+            Text(title, color = palette.textPrimary, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+            Text(subtitle, color = palette.textSecondary, style = MaterialTheme.typography.labelMedium)
         }
         Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
@@ -1455,10 +1711,12 @@ private fun SettingSwitchRow(
 
 @Composable
 private fun LogsScreen(
+    strings: AppStrings,
     logs: List<LogEntry>,
     onClear: () -> Unit,
     onCopied: () -> Unit
 ) {
+    val palette = LocalOpenDpiPalette.current
     val clipboard = LocalClipboardManager.current
     Column(
         modifier = Modifier
@@ -1471,8 +1729,8 @@ private fun LogsScreen(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Column {
-                Text("Bağlantı Günlüğü", style = MaterialTheme.typography.headlineLarge, color = TextPrimary)
-                Text("Anlık motor, ağ geçişi ve DoH DNS kayıtları", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
+                Text(strings.logsTitle, style = MaterialTheme.typography.headlineLarge, color = palette.textPrimary)
+                Text(strings.logsDesc, style = MaterialTheme.typography.labelMedium, color = palette.textSecondary)
             }
             Row {
                 IconButton(
@@ -1483,23 +1741,23 @@ private fun LogsScreen(
                     },
                     enabled = logs.isNotEmpty()
                 ) {
-                    Icon(Icons.Rounded.ContentCopy, contentDescription = "Kopyala", tint = TextSecondary)
+                    Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy", tint = palette.textSecondary)
                 }
                 IconButton(onClick = onClear) {
-                    Icon(Icons.Rounded.DeleteSweep, contentDescription = "Temizle", tint = TextSecondary)
+                    Icon(Icons.Rounded.DeleteSweep, contentDescription = "Clear", tint = palette.textSecondary)
                 }
             }
         }
         Spacer(modifier = Modifier.height(12.dp))
         Card(
             modifier = Modifier.fillMaxSize(),
-            colors = CardDefaults.cardColors(containerColor = Color(0xFF070C16)),
-            border = BorderStroke(1.dp, BorderSubtle),
+            colors = CardDefaults.cardColors(containerColor = palette.logBackground),
+            border = BorderStroke(1.dp, palette.borderSubtle),
             shape = RoundedCornerShape(14.dp)
         ) {
             if (logs.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("Henüz kayıt yok. OpenDPI başlatıldığında burada görünecek.", color = TextSecondary)
+                    Text(strings.logsEmpty, color = Color(0xFF94A3B8))
                 }
             } else {
                 LazyColumn(
@@ -1509,9 +1767,9 @@ private fun LogsScreen(
                 ) {
                     items(logs.asReversed()) { entry ->
                         val levelColor = when (entry.level) {
-                            "ERROR" -> RoseError
-                            "WARN" -> AmberWarning
-                            else -> EmeraldGlow
+                            "ERROR" -> Color(0xFFF87171)
+                            "WARN" -> Color(0xFFFBBF24)
+                            else -> Color(0xFF34D399)
                         }
                         Text(
                             text = "[${entry.timestamp}] [${entry.level}] ${entry.message}",
