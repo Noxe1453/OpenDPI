@@ -40,6 +40,25 @@ object ConfigSerializer {
         return sb.toString()
     }
 
+    /**
+     * Compact single-line JSON optimized for low-density, fast-scanning QR codes.
+     */
+    fun exportCompactJson(settings: AppSettings): String {
+        val parts = listOf(
+            """"format":"opendpi-config-v1"""",
+            """"selectedProfileId":"${escape(settings.selectedProfileId)}"""",
+            """"dnsProviderId":"${escape(settings.dnsProviderId)}"""",
+            """"dohEnabled":${settings.dohEnabled}""",
+            """"hijackAllDns":${settings.hijackAllDns}""",
+            """"adBlockEnabled":${settings.adBlockEnabled}""",
+            """"customProfileArgs":"${escape(settings.customProfileArgs)}"""",
+            """"customDohUrl":"${escape(settings.customDohUrl)}"""",
+            """"excludedDomains":[${formatArray(settings.excludedDomains)}]""",
+            """"accentSkin":"${settings.accentSkin.name}""""
+        )
+        return "{${parts.joinToString(",")}}"
+    }
+
     fun importFromJson(json: String): Result<AppSettings> = runCatching {
         val trimmed = json.trim()
         require(trimmed.startsWith("{") && trimmed.endsWith("}")) {

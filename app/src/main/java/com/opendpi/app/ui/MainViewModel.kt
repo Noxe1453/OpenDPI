@@ -43,6 +43,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+enum class QuickScenarioMode {
+    STANDARD,
+    GAMING,
+    PRIVACY
+}
+
 data class InstalledAppItem(
     val packageName: String,
     val label: String,
@@ -154,6 +160,46 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             restartIfConnected()
         }
     }
+
+    fun applyQuickScenario(mode: QuickScenarioMode) {
+        viewModelScope.launch {
+            when (mode) {
+                QuickScenarioMode.STANDARD -> {
+                    repo.setSelectedProfile(DpiProfiles.ID_SMART_AUTO)
+                    repo.setDnsProvider(DnsProviders.ID_CLOUDFLARE)
+                    repo.setDohEnabled(true)
+                    repo.setHijackAllDns(true)
+                    repo.setAdBlockEnabled(false)
+                    _statusBanner.value = if (settings.value.appLanguage == AppLanguage.TR) {
+                        "Standart Özgür mod uygulandı."
+                    } else "Standard Open mode applied."
+                }
+                QuickScenarioMode.GAMING -> {
+                    repo.setSelectedProfile(DpiProfiles.ID_GAMING_LOW_PING)
+                    repo.setDnsProvider(DnsProviders.ID_CLOUDFLARE)
+                    repo.setDohEnabled(true)
+                    repo.setHijackAllDns(true)
+                    repo.setAdBlockEnabled(false)
+                    _statusBanner.value = if (settings.value.appLanguage == AppLanguage.TR) {
+                        "Oyun Modu aktif (Direct UDP • 1.1.1.1 DoH)."
+                    } else "Gaming Mode active (Direct UDP • 1.1.1.1 DoH)."
+                }
+                QuickScenarioMode.PRIVACY -> {
+                    repo.setSelectedProfile(DpiProfiles.ID_SMART_AUTO)
+                    repo.setDnsProvider(DnsProviders.ID_CLOUDFLARE)
+                    repo.setDohEnabled(true)
+                    repo.setHijackAllDns(true)
+                    repo.setAdBlockEnabled(true)
+                    _statusBanner.value = if (settings.value.appLanguage == AppLanguage.TR) {
+                        "Reklamsız Gizlilik modu uygulandı."
+                    } else "Ad-Free Privacy mode applied."
+                }
+            }
+            restartIfConnected()
+        }
+    }
+
+    fun exportCompactConfigJson(): String = ConfigSerializer.exportCompactJson(settings.value)
 
     fun setSeparateMobileProfile(enabled: Boolean) {
         viewModelScope.launch {

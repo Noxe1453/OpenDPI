@@ -13,6 +13,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -61,6 +62,7 @@ import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
@@ -68,6 +70,7 @@ import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.VpnKey
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material.icons.rounded.Wifi
@@ -108,6 +111,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -122,6 +127,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.opendpi.app.data.QrCodeHelper
 import com.opendpi.app.model.AccentSkin
 import com.opendpi.app.model.AppLanguage
 import com.opendpi.app.model.AppSettings
@@ -301,8 +307,7 @@ fun OpenDpiApp(
                     onRefreshConnection = viewModel::refreshConnection,
                     onQuickPickProfile = { showProfileSheet = true },
                     onQuickPickDns = { showDnsSheet = true },
-                    onQuickDohToggle = viewModel::setDohEnabled,
-                    onQuickAdBlockToggle = viewModel::setAdBlockEnabled,
+                    onApplyScenario = viewModel::applyQuickScenario,
                     onStartAutoTest = {
                         uiScope.launch { pagerState.animateScrollToPage(1) }
                         viewModel.runProfileAutoTest()
@@ -369,6 +374,7 @@ fun OpenDpiApp(
                         }
                         json
                     },
+                    onExportCompactConfig = viewModel::exportCompactConfigJson,
                     onImportConfig = viewModel::importConfigJson
                 )
                 else -> LogsScreen(
@@ -730,8 +736,7 @@ private fun ConnectScreen(
     onRefreshConnection: () -> Unit,
     onQuickPickProfile: () -> Unit,
     onQuickPickDns: () -> Unit,
-    onQuickDohToggle: (Boolean) -> Unit,
-    onQuickAdBlockToggle: (Boolean) -> Unit,
+    onApplyScenario: (QuickScenarioMode) -> Unit,
     onStartAutoTest: () -> Unit,
     onRunLiveAccessTest: (String) -> Unit,
     onRunBeforeAfter: () -> Unit
@@ -1225,23 +1230,37 @@ private fun ConnectScreen(
 
                 HorizontalDivider(color = palette.borderHairline, modifier = Modifier.padding(vertical = 10.dp))
 
-                // One-tap quick toggle pills
+                // 1-Tap Quick Scenario Modes (zero background overhead)
+                val activeScenario = when {
+                    settings.selectedProfileId == DpiProfiles.ID_GAMING_LOW_PING && !settings.adBlockEnabled -> QuickScenarioMode.GAMING
+                    settings.adBlockEnabled && settings.dohEnabled -> QuickScenarioMode.PRIVACY
+                    settings.selectedProfileId == DpiProfiles.ID_SMART_AUTO && !settings.adBlockEnabled -> QuickScenarioMode.STANDARD
+                    else -> null
+                }
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(palette.bgControl)
+                        .padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    QuickTogglePill(
-                        label = if (isTr) "Şifreli DNS (DoH)" else "Encrypted DoH",
-                        active = settings.dohEnabled,
-                        icon = Icons.Rounded.Dns,
-                        onClick = { onQuickDohToggle(!settings.dohEnabled) },
+                    AppleSegmentButton(
+                        label = if (isTr) "Standart" else "Standard",
+                        selected = activeScenario == QuickScenarioMode.STANDARD,
+                        onClick = { onApplyScenario(QuickScenarioMode.STANDARD) },
                         modifier = Modifier.weight(1f)
                     )
-                    QuickTogglePill(
-                        label = if (isTr) "Reklam Engelle" else "AdBlocker",
-                        active = settings.adBlockEnabled,
-                        icon = Icons.Rounded.Block,
-                        onClick = { onQuickAdBlockToggle(!settings.adBlockEnabled) },
+                    AppleSegmentButton(
+                        label = if (isTr) "Oyun" else "Gaming",
+                        selected = activeScenario == QuickScenarioMode.GAMING,
+                        onClick = { onApplyScenario(QuickScenarioMode.GAMING) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    AppleSegmentButton(
+                        label = if (isTr) "Reklamsız" else "Ad-Free",
+                        selected = activeScenario == QuickScenarioMode.PRIVACY,
+                        onClick = { onApplyScenario(QuickScenarioMode.PRIVACY) },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -1499,59 +1518,6 @@ private fun ConnectScreen(
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun QuickTogglePill(
-    label: String,
-    active: Boolean,
-    icon: ImageVector,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val palette = LocalOpenDpiPalette.current
-    val bg by animateColorAsState(
-        targetValue = if (active) palette.accentContainer else palette.bgControl,
-        animationSpec = MotionTokens.stateTween(),
-        label = "quickToggleBg"
-    )
-    val border by animateColorAsState(
-        targetValue = if (active) palette.accentSolid.copy(alpha = 0.55f) else palette.borderHairline,
-        animationSpec = MotionTokens.stateTween(),
-        label = "quickToggleBorder"
-    )
-    Surface(
-        modifier = modifier.applePressFeedback(
-            pressedScale = 0.96f,
-            hapticOnPress = true,
-            onClick = onClick
-        ),
-        shape = RoundedCornerShape(12.dp),
-        color = bg,
-        border = BorderStroke(0.75.dp, border)
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = if (active) palette.accentText else palette.textSecondary,
-                modifier = Modifier.size(15.dp)
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = label,
-                color = if (active) palette.accentText else palette.textSecondary,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
         }
     }
 }
@@ -1930,6 +1896,7 @@ private fun SettingsScreen(
     onReopenOnboarding: () -> Unit,
     onShowBanner: (String) -> Unit,
     onExportConfig: () -> String,
+    onExportCompactConfig: () -> String,
     onImportConfig: (String) -> Unit
 ) {
     val palette = LocalOpenDpiPalette.current
@@ -1947,6 +1914,7 @@ private fun SettingsScreen(
     var newExcludedDomain by remember { mutableStateOf("") }
     var newBlockedDomain by remember { mutableStateOf("") }
     var showImportDialog by remember { mutableStateOf(false) }
+    var showQrShareDialog by remember { mutableStateOf(false) }
     var importText by remember { mutableStateOf("") }
 
     LaunchedEffect(Unit) {
@@ -2097,6 +2065,84 @@ private fun SettingsScreen(
                 }
             }
         }
+    }
+
+    if (showQrShareDialog) {
+        val compactPayload = remember(settings) { onExportCompactConfig() }
+        val qrMatrix = remember(compactPayload) { QrCodeHelper.encodeMatrix(compactPayload) }
+        AlertDialog(
+            onDismissRequest = { showQrShareDialog = false },
+            containerColor = if (palette.isDark) Color(0xFF0A0A0C) else palette.bgSurface,
+            title = {
+                Text(
+                    text = if (isTr) "QR Kod ile Ayar Paylaş" else "Share Settings via QR",
+                    color = palette.textPrimary
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    if (qrMatrix != null) {
+                        Surface(
+                            color = Color.White,
+                            shape = RoundedCornerShape(16.dp)
+                        ) {
+                            Canvas(
+                                modifier = Modifier
+                                    .padding(14.dp)
+                                    .size(220.dp)
+                            ) {
+                                val cell = size.width / qrMatrix.size
+                                for (y in 0 until qrMatrix.size) {
+                                    for (x in 0 until qrMatrix.size) {
+                                        if (qrMatrix.get(x, y)) {
+                                            drawRect(
+                                                color = Color.Black,
+                                                topLeft = Offset(x * cell, y * cell),
+                                                size = Size(cell + 0.5f, cell + 0.5f)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Text(
+                            text = if (isTr) "Diğer telefonda kamerayla okutup kopyalanan metni İçe Aktar'a yapıştır." else "Scan with another phone and paste into Import.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.textSecondary
+                        )
+                    } else {
+                        Text(
+                            text = if (isTr) "QR üretilemedi." else "Could not generate QR.",
+                            color = palette.statusError
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        clipboard.setText(AnnotatedString(compactPayload))
+                        onShowBanner(if (isTr) "Ayar JSON'u kopyalandı." else "Config JSON copied.")
+                        showQrShareDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = palette.accentSolid,
+                        contentColor = palette.accentOnSolid
+                    )
+                ) {
+                    Text(if (isTr) "JSON Kopyala" else "Copy JSON", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showQrShareDialog = false }) {
+                    Text(if (isTr) "Kapat" else "Close")
+                }
+            }
+        )
     }
 
     if (showImportDialog) {
@@ -2773,31 +2819,57 @@ private fun SettingsScreen(
                     Spacer(modifier = Modifier.height(8.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        OutlinedButton(
+                            onClick = { showQrShareDialog = true },
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(Icons.Rounded.QrCode2, contentDescription = null, modifier = Modifier.size(16.dp), tint = palette.accentText)
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text("QR", fontSize = 12.sp)
+                        }
                         OutlinedButton(
                             onClick = {
                                 val json = onExportConfig()
                                 clipboard.setText(AnnotatedString(json))
                             },
                             modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                             shape = RoundedCornerShape(12.dp)
                         ) {
-                            Icon(Icons.Rounded.FileUpload, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(strings.exportBtn)
+                            Icon(Icons.Rounded.FileUpload, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(strings.exportBtn, fontSize = 12.sp, maxLines = 1)
                         }
                         OutlinedButton(
                             onClick = { showImportDialog = true },
                             modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                             shape = RoundedCornerShape(12.dp)
                         ) {
-                            Icon(Icons.Rounded.FileDownload, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(strings.importBtn)
+                            Icon(Icons.Rounded.FileDownload, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(strings.importBtn, fontSize = 12.sp, maxLines = 1)
                         }
                     }
                     Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedButton(
+                        onClick = {
+                            runCatching {
+                                context.startActivity(Intent(Settings.ACTION_VPN_SETTINGS))
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Rounded.VpnKey, contentDescription = null, modifier = Modifier.size(16.dp), tint = palette.accentText)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(if (isTr) "Her Zaman Açık VPN (Android Ayarı)" else "Always-On VPN (Android Settings)")
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
                     OutlinedButton(
                         onClick = onReopenOnboarding,
                         modifier = Modifier.fillMaxWidth(),

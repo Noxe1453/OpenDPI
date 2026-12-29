@@ -88,7 +88,7 @@ class AppTriggerService : Service() {
                 val pm = getSystemService(PowerManager::class.java)
                 val interactive = pm?.isInteractive ?: true
                 if (!interactive) {
-                    delay(10_000L)
+                    delay(15_000L)
                     continue
                 }
 
@@ -196,7 +196,7 @@ class AppTriggerService : Service() {
         private const val ACTION_STOP = "com.opendpi.app.TRIGGER_STOP"
         private const val CHANNEL_ID = "opendpi_trigger_channel"
         private const val NOTIFICATION_ID = 1002
-        private const val POLL_INTERVAL_MS = 1500L
+        private const val POLL_INTERVAL_MS = 2500L
         private const val AUTO_STOP_GRACE_MS = 8000L
 
         fun hasUsageStatsPermission(context: Context): Boolean {

@@ -71,6 +71,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         viewModel.refreshBatteryExemption()
+        viewModel.refreshUsageAccess()
     }
 
     override fun onNewIntent(intent: Intent) {
