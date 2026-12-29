@@ -994,6 +994,12 @@ class DesktopHandler(BaseHTTPRequestHandler):
             elif self.path == "/api/clear-dns":
                 ENGINE.dns_queries.clear()
                 self._send_json(ENGINE.get_state())
+            elif self.path == "/api/open-ui":
+                self._send_json({"ok": True})
+                threading.Thread(
+                    target=lambda: open_app_window(f"http://127.0.0.1:{self.server.server_port}"),
+                    daemon=True,
+                ).start()
             elif self.path == "/api/quit":
                 self._send_json({"ok": True})
                 threading.Thread(target=_request_app_quit, daemon=True).start()
@@ -1025,9 +1031,16 @@ def _is_instance_running(port: int) -> bool:
 
 _ACTIVE_SERVER: Optional[ThreadingHTTPServer] = None
 _ACTIVE_TRAY: Any = None
+_ACTIVE_UI_PROC: Optional[subprocess.Popen[Any]] = None
 
 
 def _request_app_quit() -> None:
+    global _ACTIVE_UI_PROC
+    if _ACTIVE_UI_PROC is not None and _ACTIVE_UI_PROC.poll() is None:
+        try:
+            _ACTIVE_UI_PROC.terminate()
+        except Exception:
+            pass
     if _ACTIVE_TRAY is not None:
         try:
             _ACTIVE_TRAY.stop()
@@ -1042,6 +1055,50 @@ def _request_app_quit() -> None:
 
 
 def open_app_window(url: str) -> None:
+    global _ACTIVE_UI_PROC
+    if IS_LINUX:
+        ensure_linux_desktop_entry(BASE_DIR)
+
+    # 1. Prefer native standalone window (GTK3 + WebKit2 on Linux, pywebview/WebView2 on Windows) — ZERO Chrome!
+    ui_script = BASE_DIR / "ui_window.py"
+    if ui_script.is_file():
+        if _ACTIVE_UI_PROC is not None and _ACTIVE_UI_PROC.poll() is None:
+            # Already open; restart cleanly to focus/bring to front
+            try:
+                _ACTIVE_UI_PROC.terminate()
+                _ACTIVE_UI_PROC.wait(timeout=1.5)
+            except Exception:
+                pass
+        can_native = False
+        if IS_LINUX:
+            try:
+                import importlib.util
+
+                can_native = importlib.util.find_spec("gi") is not None
+            except Exception:
+                can_native = False
+        elif IS_WINDOWS:
+            try:
+                import importlib.util
+
+                can_native = importlib.util.find_spec("webview") is not None
+            except Exception:
+                can_native = False
+
+        if can_native:
+            creationflags = 0x08000000 if IS_WINDOWS else 0
+            p = subprocess.Popen(
+                [sys.executable, "-O", str(ui_script), url],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                creationflags=creationflags,
+            )
+            time.sleep(0.25)
+            if p.poll() is None:
+                _ACTIVE_UI_PROC = p
+                return
+
+    # 2. Fallback (e.g. Windows without pywebview): dedicated Edge/Chrome standalone app window
     profile_dir = CONFIG_DIR / "ui-profile"
     profile_dir.mkdir(parents=True, exist_ok=True)
     common_flags = [
@@ -1053,14 +1110,6 @@ def open_app_window(url: str) -> None:
         "--disable-extensions",
         "--disable-sync",
         "--disable-background-networking",
-    ]
-    browsers = [
-        "google-chrome",
-        "brave-browser",
-        "chromium",
-        "chromium-browser",
-        "microsoft-edge",
-        "msedge",
     ]
     if IS_WINDOWS:
         win_paths = [
@@ -1079,10 +1128,7 @@ def open_app_window(url: str) -> None:
                 )
                 return
 
-    if IS_LINUX:
-        ensure_linux_desktop_entry(BASE_DIR)
-
-    for b in browsers:
+    for b in ("chromium", "chromium-browser", "google-chrome", "brave-browser", "microsoft-edge"):
         exe = shutil.which(b)
         if exe:
             subprocess.Popen(
@@ -1108,10 +1154,16 @@ def main() -> None:
 
     url = f"http://127.0.0.1:{port}"
 
-    # Single-instance check: if already running in background tray, just re-open UI!
+    # Single-instance check: if already running in background tray, ask it to open/focus UI!
     if _is_instance_running(port):
         if not headless and not start_in_tray:
-            open_app_window(url)
+            try:
+                import urllib.request
+
+                req = urllib.request.Request(f"{url}/api/open-ui", data=b"{}", method="POST")
+                urllib.request.urlopen(req, timeout=1.5).read()
+            except Exception:
+                open_app_window(url)
         return
 
     server = ThreadingHTTPServer(("127.0.0.1", port), DesktopHandler)
