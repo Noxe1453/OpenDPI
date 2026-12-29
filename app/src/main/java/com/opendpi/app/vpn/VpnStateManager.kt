@@ -1,6 +1,8 @@
 package com.opendpi.app.vpn
 
 import com.opendpi.app.model.ConnectionStatus
+import com.opendpi.app.model.DnsQueryLog
+import com.opendpi.app.model.DnsQueryOutcome
 import com.opendpi.app.model.LogEntry
 import com.opendpi.app.model.NetworkKind
 import com.opendpi.app.model.TrafficStats
@@ -29,6 +31,8 @@ data class VpnRuntimeState(
 
 object VpnStateManager {
     private const val MAX_LOGS = 300
+    private const val MAX_DNS_LOGS = 120
+    private const val MAX_SPARKLINE_POINTS = 32
     private val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.US)
 
     private val _state = MutableStateFlow(VpnRuntimeState())
@@ -36,6 +40,15 @@ object VpnStateManager {
 
     private val _logs = MutableStateFlow<List<LogEntry>>(emptyList())
     val logs: StateFlow<List<LogEntry>> = _logs.asStateFlow()
+
+    private val _dnsQueries = MutableStateFlow<List<DnsQueryLog>>(emptyList())
+    val dnsQueries: StateFlow<List<DnsQueryLog>> = _dnsQueries.asStateFlow()
+
+    private val _pingHistory = MutableStateFlow<List<Long>>(emptyList())
+    val pingHistory: StateFlow<List<Long>> = _pingHistory.asStateFlow()
+
+    private val _rxHistory = MutableStateFlow<List<Long>>(emptyList())
+    val rxHistory: StateFlow<List<Long>> = _rxHistory.asStateFlow()
 
     fun setStatus(
         status: ConnectionStatus,
@@ -68,6 +81,10 @@ object VpnStateManager {
                 errorMessage = errorMessage
             )
         }
+        if (status == ConnectionStatus.DISCONNECTED || status == ConnectionStatus.ERROR) {
+            _pingHistory.value = emptyList()
+            _rxHistory.value = emptyList()
+        }
     }
 
     fun updateNetworkKind(kind: NetworkKind) {
@@ -76,6 +93,10 @@ object VpnStateManager {
 
     fun updateStats(stats: TrafficStats) {
         _state.update { it.copy(stats = stats) }
+        _rxHistory.update { list ->
+            val next = list + stats.rxBytesPerSec
+            if (next.size > MAX_SPARKLINE_POINTS) next.drop(next.size - MAX_SPARKLINE_POINTS) else next
+        }
     }
 
     fun updateBlockedAdsCount(count: Long) {
@@ -84,6 +105,25 @@ object VpnStateManager {
 
     fun updateLivePing(ms: Long?) {
         _state.update { it.copy(livePingMs = ms) }
+        if (ms != null) {
+            _pingHistory.update { list ->
+                val next = list + ms
+                if (next.size > MAX_SPARKLINE_POINTS) next.drop(next.size - MAX_SPARKLINE_POINTS) else next
+            }
+        }
+    }
+
+    fun recordDnsQuery(domain: String, outcome: DnsQueryOutcome, latencyMs: Long) {
+        val ts = synchronized(timeFormat) { timeFormat.format(Date()) }
+        val entry = DnsQueryLog(timestamp = ts, domain = domain, outcome = outcome, latencyMs = latencyMs)
+        _dnsQueries.update { current ->
+            val next = current + entry
+            if (next.size > MAX_DNS_LOGS) next.drop(next.size - MAX_DNS_LOGS) else next
+        }
+    }
+
+    fun clearDnsQueries() {
+        _dnsQueries.value = emptyList()
     }
 
     fun log(message: String, level: String = "INFO") {

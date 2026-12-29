@@ -22,11 +22,13 @@ import com.opendpi.app.model.ConnectionStatus
 import com.opendpi.app.model.DiagnosticTargetResult
 import com.opendpi.app.model.DnsBenchmarkResult
 import com.opendpi.app.model.DnsProviders
+import com.opendpi.app.model.DnsQueryLog
 import com.opendpi.app.model.DpiProfiles
 import com.opendpi.app.model.LogEntry
 import com.opendpi.app.model.ProfileTestResult
 import com.opendpi.app.model.SplitTunnelMode
 import com.opendpi.app.model.ThemeMode
+import com.opendpi.app.vpn.AppTriggerService
 import com.opendpi.app.vpn.DiagnosticsTester
 import com.opendpi.app.vpn.OpenDpiVpnService
 import com.opendpi.app.vpn.ProfileTester
@@ -70,6 +72,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val vpnState: StateFlow<VpnRuntimeState> = VpnStateManager.state
     val logs: StateFlow<List<LogEntry>> = VpnStateManager.logs
+    val dnsQueries: StateFlow<List<DnsQueryLog>> = VpnStateManager.dnsQueries
+    val pingHistory: StateFlow<List<Long>> = VpnStateManager.pingHistory
+    val rxHistory: StateFlow<List<Long>> = VpnStateManager.rxHistory
+
+    private val _usageAccessGranted = MutableStateFlow(AppTriggerService.hasUsageStatsPermission(application))
+    val usageAccessGranted: StateFlow<Boolean> = _usageAccessGranted.asStateFlow()
+
+    fun refreshUsageAccess() {
+        _usageAccessGranted.value = AppTriggerService.hasUsageStatsPermission(getApplication())
+    }
+
+    fun clearDnsQueries() {
+        VpnStateManager.clearDnsQueries()
+    }
 
     private val _installedApps = MutableStateFlow<List<InstalledAppItem>>(emptyList())
     val installedApps: StateFlow<List<InstalledAppItem>> = _installedApps.asStateFlow()
@@ -234,6 +250,50 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repo.setSelectedPackages(emptySet())
             restartIfConnected()
+        }
+    }
+
+    fun setAppTriggerEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repo.setAppTriggerEnabled(enabled)
+            AppTriggerService.sync(getApplication(), enabled, settings.value.appTriggerPackages.isNotEmpty())
+        }
+    }
+
+    fun setAppTriggerAutoStop(enabled: Boolean) {
+        viewModelScope.launch {
+            repo.setAppTriggerAutoStop(enabled)
+        }
+    }
+
+    fun toggleAppTriggerPackage(packageName: String) {
+        viewModelScope.launch {
+            repo.toggleAppTriggerPackage(packageName)
+            val updated = repo.getCurrentSettings()
+            AppTriggerService.sync(getApplication(), updated.appTriggerEnabled, updated.appTriggerPackages.isNotEmpty())
+        }
+    }
+
+    fun selectPopularTriggerApps() {
+        viewModelScope.launch {
+            val popular = setOf("com.roblox.client", "com.discord", "com.twitter.android")
+            val installedSet = _installedApps.value.map { it.packageName }.toSet()
+            val matching = popular.intersect(installedSet)
+            val next = settings.value.appTriggerPackages + matching
+            repo.setAppTriggerPackages(next)
+            AppTriggerService.sync(getApplication(), settings.value.appTriggerEnabled, next.isNotEmpty())
+            _statusBanner.value = if (matching.isNotEmpty()) {
+                "${matching.size} tetikleyici uygulama eklendi."
+            } else {
+                "Yüklü Roblox/Discord uygulaması bulunamadı."
+            }
+        }
+    }
+
+    fun clearTriggerApps() {
+        viewModelScope.launch {
+            repo.setAppTriggerPackages(emptySet())
+            AppTriggerService.sync(getApplication(), false, false)
         }
     }
 

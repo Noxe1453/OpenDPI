@@ -38,6 +38,9 @@ class PreferencesRepository(private val context: Context) {
         val EXCLUDED_DOMAINS = stringSetPreferencesKey("excluded_domains")
         val SPLIT_TUNNEL_MODE = stringPreferencesKey("split_tunnel_mode")
         val SELECTED_PACKAGES = stringSetPreferencesKey("selected_packages")
+        val APP_TRIGGER_ENABLED = booleanPreferencesKey("app_trigger_enabled")
+        val APP_TRIGGER_AUTO_STOP = booleanPreferencesKey("app_trigger_auto_stop")
+        val APP_TRIGGER_PACKAGES = stringSetPreferencesKey("app_trigger_packages")
         val IPV6_ENABLED = booleanPreferencesKey("ipv6_enabled")
         val AUTO_START_ON_BOOT = booleanPreferencesKey("auto_start_on_boot")
         val THEME_MODE = stringPreferencesKey("theme_mode")
@@ -77,6 +80,9 @@ class PreferencesRepository(private val context: Context) {
             excludedDomains = prefs[Keys.EXCLUDED_DOMAINS] ?: AppSettings.DEFAULT_EXCLUDED_DOMAINS,
             splitTunnelMode = splitMode,
             selectedPackages = prefs[Keys.SELECTED_PACKAGES] ?: emptySet(),
+            appTriggerEnabled = prefs[Keys.APP_TRIGGER_ENABLED] ?: false,
+            appTriggerAutoStop = prefs[Keys.APP_TRIGGER_AUTO_STOP] ?: false,
+            appTriggerPackages = prefs[Keys.APP_TRIGGER_PACKAGES] ?: emptySet(),
             ipv6Enabled = prefs[Keys.IPV6_ENABLED] ?: false,
             autoStartOnBoot = prefs[Keys.AUTO_START_ON_BOOT] ?: false,
             themeMode = themeMode,
@@ -176,6 +182,28 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setSelectedPackages(packages: Set<String>) {
         context.dataStore.edit { it[Keys.SELECTED_PACKAGES] = packages }
+    }
+
+    suspend fun setAppTriggerEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.APP_TRIGGER_ENABLED] = enabled }
+    }
+
+    suspend fun setAppTriggerAutoStop(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.APP_TRIGGER_AUTO_STOP] = enabled }
+    }
+
+    suspend fun toggleAppTriggerPackage(packageName: String) {
+        context.dataStore.edit { prefs ->
+            val current = prefs[Keys.APP_TRIGGER_PACKAGES]?.toMutableSet() ?: mutableSetOf()
+            if (!current.add(packageName)) {
+                current.remove(packageName)
+            }
+            prefs[Keys.APP_TRIGGER_PACKAGES] = current
+        }
+    }
+
+    suspend fun setAppTriggerPackages(packages: Set<String>) {
+        context.dataStore.edit { it[Keys.APP_TRIGGER_PACKAGES] = packages }
     }
 
     suspend fun setIpv6Enabled(enabled: Boolean) {

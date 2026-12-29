@@ -185,6 +185,7 @@ class OpenDpiVpnService : VpnService() {
                     dohUrl = effectiveDohUrl,
                     adBlocker = adBlocker,
                     onAdBlocked = { count -> VpnStateManager.updateBlockedAdsCount(count) },
+                    onDnsQuery = { domain, outcome, ms -> VpnStateManager.recordDnsQuery(domain, outcome, ms) },
                     onLog = { msg -> VpnStateManager.log(msg) }
                 )
                 val port = server.start(preferredPort = 0)

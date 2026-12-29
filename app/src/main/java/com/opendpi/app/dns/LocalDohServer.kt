@@ -1,5 +1,6 @@
 package com.opendpi.app.dns
 
+import com.opendpi.app.model.DnsQueryOutcome
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -41,6 +42,7 @@ class LocalDohServer(
     private val fallbackDohUrl: String = if (dohUrl.contains("8.8.8.8")) "https://1.1.1.1/dns-query" else "https://8.8.8.8/dns-query",
     private val adBlocker: DnsAdBlocker? = null,
     private val onAdBlocked: (Long) -> Unit = {},
+    private val onDnsQuery: (domain: String, outcome: DnsQueryOutcome, latencyMs: Long) -> Unit = { _, _, _ -> },
     private val onLog: (String) -> Unit = {},
     private val prewarmOnStart: Boolean = true,
     httpClient: OkHttpClient? = null
@@ -186,29 +188,36 @@ class LocalDohServer(
         val exactQuery = if (length == query.size) query else query.copyOf(length)
         val key = DnsPacketParser.parseQuestionKey(exactQuery)
         val now = System.currentTimeMillis()
+        val startNs = System.nanoTime()
 
         if (key != null) {
             if (adBlocker != null && adBlocker.isBlocked(key.qname)) {
                 onAdBlocked(adBlocker.blockedCount)
+                onDnsQuery(key.qname, DnsQueryOutcome.BLOCKED, 0L)
                 return DnsPacketParser.buildNxDomainResponse(exactQuery)
             }
             val cached = cache[key]
             if (cached != null) {
                 if (cached.freshUntilMs > now) {
+                    onDnsQuery(key.qname, DnsQueryOutcome.CACHED, 0L)
                     return DnsPacketParser.rewriteTransactionId(cached.response, exactQuery)
                 }
                 if (cached.staleUntilMs > now) {
                     // Stale-While-Revalidate: return instantly (<0.2 ms) and refresh in background
                     scope?.launch { fetchAndCacheSingleflight(key, exactQuery) }
+                    onDnsQuery(key.qname, DnsQueryOutcome.CACHED, 0L)
                     return DnsPacketParser.rewriteTransactionId(cached.response, exactQuery)
                 }
                 cache.remove(key)
             }
 
             val response = fetchAndCacheSingleflight(key, exactQuery)
+            val elapsedMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L)
             if (response != null && response.size >= 12) {
+                onDnsQuery(key.qname, DnsQueryOutcome.ALLOWED, elapsedMs)
                 return DnsPacketParser.rewriteTransactionId(response, exactQuery)
             }
+            onDnsQuery(key.qname, DnsQueryOutcome.FAILED, elapsedMs)
             return DnsPacketParser.buildServFailResponse(exactQuery)
         }
 

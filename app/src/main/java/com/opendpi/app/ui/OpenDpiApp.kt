@@ -42,6 +42,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Bolt
@@ -129,6 +130,8 @@ import com.opendpi.app.model.ConnectionStatus
 import com.opendpi.app.model.DiagnosticTargetResult
 import com.opendpi.app.model.DnsBenchmarkResult
 import com.opendpi.app.model.DnsProviders
+import com.opendpi.app.model.DnsQueryLog
+import com.opendpi.app.model.DnsQueryOutcome
 import com.opendpi.app.model.DpiProfiles
 import com.opendpi.app.model.LogEntry
 import com.opendpi.app.model.NetworkKind
@@ -136,6 +139,7 @@ import com.opendpi.app.model.ProfileTestResult
 import com.opendpi.app.model.SplitTunnelMode
 import com.opendpi.app.model.ThemeMode
 import com.opendpi.app.ui.components.AmoledSection
+import com.opendpi.app.ui.components.AmoledSparkline
 import com.opendpi.app.ui.components.ConnectingOrbSweep
 import com.opendpi.app.ui.components.MotionTokens
 import com.opendpi.app.ui.components.applePressFeedback
@@ -160,6 +164,10 @@ fun OpenDpiApp(
     val settingsLoaded by viewModel.settingsLoaded.collectAsState()
     val vpnState by viewModel.vpnState.collectAsState()
     val logs by viewModel.logs.collectAsState()
+    val dnsQueries by viewModel.dnsQueries.collectAsState()
+    val pingHistory by viewModel.pingHistory.collectAsState()
+    val rxHistory by viewModel.rxHistory.collectAsState()
+    val usageAccessGranted by viewModel.usageAccessGranted.collectAsState()
     val testResults by viewModel.testResults.collectAsState()
     val isTesting by viewModel.isTestingProfiles.collectAsState()
     val diagnosticResults by viewModel.diagnosticResults.collectAsState()
@@ -282,6 +290,8 @@ fun OpenDpiApp(
                     isTr = isTr,
                     vpnState = vpnState,
                     settings = settings,
+                    pingHistory = pingHistory,
+                    rxHistory = rxHistory,
                     isTesting = isTesting,
                     diagnosticResults = diagnosticResults,
                     isRunningDiagnostics = isRunningDiagnostics,
@@ -320,7 +330,9 @@ fun OpenDpiApp(
                     dnsBenchmarks = dnsBenchmarks,
                     isBenchmarkingDns = isBenchmarkingDns,
                     batteryExempt = batteryExempt,
+                    usageAccessGranted = usageAccessGranted,
                     onRefreshBattery = viewModel::refreshBatteryExemption,
+                    onRefreshUsageAccess = viewModel::refreshUsageAccess,
                     onLoadApps = viewModel::loadInstalledAppsIfNeeded,
                     onThemeChange = viewModel::setThemeMode,
                     onSkinChange = viewModel::setAccentSkin,
@@ -339,6 +351,11 @@ fun OpenDpiApp(
                     onTogglePackage = viewModel::toggleAppPackage,
                     onSelectPopularApps = viewModel::selectPopularBlockedApps,
                     onClearSelectedApps = viewModel::clearSelectedApps,
+                    onAppTriggerToggle = viewModel::setAppTriggerEnabled,
+                    onAppTriggerAutoStopToggle = viewModel::setAppTriggerAutoStop,
+                    onToggleTriggerPackage = viewModel::toggleAppTriggerPackage,
+                    onSelectPopularTriggerApps = viewModel::selectPopularTriggerApps,
+                    onClearTriggerApps = viewModel::clearTriggerApps,
                     onIpv6Toggle = viewModel::setIpv6Enabled,
                     onAutoStartToggle = viewModel::setAutoStartOnBoot,
                     onReopenOnboarding = { viewModel.setOnboardingCompleted(false) },
@@ -358,7 +375,16 @@ fun OpenDpiApp(
                     strings = strings,
                     isTr = isTr,
                     logs = logs,
+                    dnsQueries = dnsQueries,
+                    excludedDomains = settings.excludedDomains,
+                    blockedDomains = settings.customBlockedDomains,
                     onClear = viewModel::clearLogs,
+                    onClearDns = viewModel::clearDnsQueries,
+                    onBlockDnsDomain = { domain ->
+                        if (!settings.adBlockEnabled) viewModel.setAdBlockEnabled(true)
+                        viewModel.addCustomBlockedDomain(domain)
+                    },
+                    onBypassDnsDomain = viewModel::addExcludedDomain,
                     onCopied = {
                         uiScope.launch {
                             snackbarHostState.showSnackbar(
@@ -693,6 +719,8 @@ private fun ConnectScreen(
     isTr: Boolean,
     vpnState: VpnRuntimeState,
     settings: AppSettings,
+    pingHistory: List<Long>,
+    rxHistory: List<Long>,
     isTesting: Boolean,
     diagnosticResults: List<DiagnosticTargetResult>,
     isRunningDiagnostics: Boolean,
@@ -1037,8 +1065,9 @@ private fun ConnectScreen(
             }
         }
 
-        // Live Traffic Telemetry (compact & scannable)
+        // Live Traffic Telemetry + In-App AMOLED Ping & Speed Sparkline
         item {
+            var showPingGraph by remember { mutableStateOf(true) }
             AmoledSection {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1064,6 +1093,47 @@ private fun ConnectScreen(
                         label = strings.upload,
                         speedText = "${formatBytes(vpnState.stats.txBytesPerSec)}/s",
                         totalText = "${strings.total} ${formatBytes(vpnState.stats.txBytes)}"
+                    )
+                }
+
+                val activeSeries = if (showPingGraph && pingHistory.size >= 2) pingHistory else rxHistory
+                if (isConnected && activeSeries.size >= 2) {
+                    HorizontalDivider(color = palette.borderHairline, modifier = Modifier.padding(vertical = 10.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .applePressFeedback(
+                                pressedScale = 0.985f,
+                                hapticOnPress = true,
+                                onClick = { showPingGraph = !showPingGraph }
+                            ),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val isPingMode = showPingGraph && pingHistory.size >= 2
+                        Text(
+                            text = if (isPingMode) {
+                                if (isTr) "Canlı Ping Grafiği" else "Live Ping Graph"
+                            } else {
+                                if (isTr) "Canlı İndirme Hızı" else "Live Throughput"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.textSecondary
+                        )
+                        val minV = activeSeries.minOrNull() ?: 0L
+                        val maxV = activeSeries.maxOrNull() ?: 0L
+                        Text(
+                            text = if (isPingMode) "$minV–$maxV ms" else "${formatBytes(maxV)}/s pik",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            color = if (isPingMode) palette.accentText else palette.statusInfo,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    AmoledSparkline(
+                        values = activeSeries,
+                        lineColor = if (showPingGraph && pingHistory.size >= 2) palette.accentSolid else palette.statusInfo
                     )
                 }
             }
@@ -1829,7 +1899,9 @@ private fun SettingsScreen(
     dnsBenchmarks: List<DnsBenchmarkResult>,
     isBenchmarkingDns: Boolean,
     batteryExempt: Boolean,
+    usageAccessGranted: Boolean,
     onRefreshBattery: () -> Unit,
+    onRefreshUsageAccess: () -> Unit,
     onLoadApps: () -> Unit,
     onThemeChange: (ThemeMode) -> Unit,
     onSkinChange: (AccentSkin) -> Unit,
@@ -1848,6 +1920,11 @@ private fun SettingsScreen(
     onTogglePackage: (String) -> Unit,
     onSelectPopularApps: () -> Unit,
     onClearSelectedApps: () -> Unit,
+    onAppTriggerToggle: (Boolean) -> Unit,
+    onAppTriggerAutoStopToggle: (Boolean) -> Unit,
+    onToggleTriggerPackage: (String) -> Unit,
+    onSelectPopularTriggerApps: () -> Unit,
+    onClearTriggerApps: () -> Unit,
     onIpv6Toggle: (Boolean) -> Unit,
     onAutoStartToggle: (Boolean) -> Unit,
     onReopenOnboarding: () -> Unit,
@@ -1862,7 +1939,7 @@ private fun SettingsScreen(
 
     // Accordion section state — keeps Settings compact & scannable on 1 screen
     var expandedSection by remember { mutableStateOf<String?>(null) }
-    var showAppPickerSheet by remember { mutableStateOf(false) }
+    var appPickerMode by remember { mutableStateOf<String?>(null) } // "split" or "trigger"
 
     var searchQuery by remember { mutableStateOf("") }
     var showSystemApps by remember { mutableStateOf(false) }
@@ -1874,32 +1951,36 @@ private fun SettingsScreen(
 
     LaunchedEffect(Unit) {
         onRefreshBattery()
+        onRefreshUsageAccess()
     }
 
-    LaunchedEffect(showAppPickerSheet) {
-        if (showAppPickerSheet) {
+    LaunchedEffect(appPickerMode) {
+        if (appPickerMode != null) {
             onLoadApps()
         }
     }
 
-    val filteredApps = remember(installedApps, searchQuery, showSystemApps, settings.selectedPackages) {
+    val activePackageSet = if (appPickerMode == "trigger") settings.appTriggerPackages else settings.selectedPackages
+
+    val filteredApps = remember(installedApps, searchQuery, showSystemApps, activePackageSet) {
         installedApps
-            .filter { showSystemApps || !it.isSystem || settings.selectedPackages.contains(it.packageName) }
+            .filter { showSystemApps || !it.isSystem || activePackageSet.contains(it.packageName) }
             .filter {
                 searchQuery.isBlank() ||
                     it.label.contains(searchQuery, ignoreCase = true) ||
                     it.packageName.contains(searchQuery, ignoreCase = true)
             }
             .sortedWith(
-                compareByDescending<InstalledAppItem> { settings.selectedPackages.contains(it.packageName) }
+                compareByDescending<InstalledAppItem> { activePackageSet.contains(it.packageName) }
                     .thenBy { it.label.lowercase() }
             )
     }
 
-    if (showAppPickerSheet) {
+    if (appPickerMode != null) {
+        val isTriggerPicker = appPickerMode == "trigger"
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(
-            onDismissRequest = { showAppPickerSheet = false },
+            onDismissRequest = { appPickerMode = null },
             sheetState = sheetState,
             containerColor = if (palette.isDark) Color(0xFF0A0A0C) else palette.bgSurface,
             contentColor = palette.textPrimary
@@ -1917,11 +1998,15 @@ private fun SettingsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = if (isTr) "Uygulama Seç (${settings.selectedPackages.size})" else "Select Apps (${settings.selectedPackages.size})",
+                        text = if (isTriggerPicker) {
+                            if (isTr) "Tetikleyici Uygulamalar (${activePackageSet.size})" else "Trigger Apps (${activePackageSet.size})"
+                        } else {
+                            if (isTr) "Uygulama Seç (${activePackageSet.size})" else "Select Apps (${activePackageSet.size})"
+                        },
                         style = MaterialTheme.typography.titleLarge,
                         color = palette.textPrimary
                     )
-                    TextButton(onClick = { showAppPickerSheet = false }) {
+                    TextButton(onClick = { appPickerMode = null }) {
                         Text(if (isTr) "Tamam" else "Done", color = palette.accentText, fontWeight = FontWeight.Bold)
                     }
                 }
@@ -1944,13 +2029,17 @@ private fun SettingsScreen(
                     )
                     FilterChip(
                         selected = false,
-                        onClick = onSelectPopularApps,
+                        onClick = {
+                            if (isTriggerPicker) onSelectPopularTriggerApps() else onSelectPopularApps()
+                        },
                         label = { Text("+ Discord/Roblox", fontSize = 12.sp) }
                     )
-                    if (settings.selectedPackages.isNotEmpty()) {
+                    if (activePackageSet.isNotEmpty()) {
                         FilterChip(
                             selected = false,
-                            onClick = onClearSelectedApps,
+                            onClick = {
+                                if (isTriggerPicker) onClearTriggerApps() else onClearSelectedApps()
+                            },
                             label = { Text(strings.clearChip, fontSize = 12.sp) }
                         )
                     }
@@ -1968,11 +2057,15 @@ private fun SettingsScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         items(filteredApps, key = { it.packageName }) { app ->
-                            val checked = settings.selectedPackages.contains(app.packageName)
+                            val checked = activePackageSet.contains(app.packageName)
+                            val onToggle = {
+                                if (isTriggerPicker) onToggleTriggerPackage(app.packageName)
+                                else onTogglePackage(app.packageName)
+                            }
                             Surface(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .applePressFeedback(pressedScale = 0.985f, hapticOnPress = true, onClick = { onTogglePackage(app.packageName) }),
+                                    .applePressFeedback(pressedScale = 0.985f, hapticOnPress = true, onClick = onToggle),
                                 color = if (checked) palette.accentContainer.copy(alpha = 0.55f) else palette.bgSurface,
                                 border = BorderStroke(0.75.dp, if (checked) palette.accentSolid else palette.borderHairline),
                                 shape = RoundedCornerShape(14.dp)
@@ -1981,7 +2074,7 @@ private fun SettingsScreen(
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Checkbox(checked = checked, onCheckedChange = { onTogglePackage(app.packageName) })
+                                    Checkbox(checked = checked, onCheckedChange = { onToggle() })
                                     Spacer(modifier = Modifier.width(6.dp))
                                     if (app.icon != null) {
                                         Image(
@@ -2410,7 +2503,7 @@ private fun SettingsScreen(
                     if (settings.splitTunnelMode != SplitTunnelMode.ALL_APPS) {
                         Spacer(modifier = Modifier.height(10.dp))
                         Button(
-                            onClick = { showAppPickerSheet = true },
+                            onClick = { appPickerMode = "split" },
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = palette.accentSolid,
                                 contentColor = palette.accentOnSolid
@@ -2425,6 +2518,103 @@ private fun SettingsScreen(
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = if (isTr) "Uygulamaları Seç (${settings.selectedPackages.size})" else "Choose Apps (${settings.selectedPackages.size})",
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = palette.borderHairline, modifier = Modifier.padding(vertical = 8.dp))
+
+                // 5. Smart App-Triggered Auto-Start (e.g. Open Roblox -> Auto-Start OpenDPI)
+                AccordionRow(
+                    icon = Icons.Rounded.AutoAwesome,
+                    iconTint = palette.accentText,
+                    title = if (isTr) "Uygulama Açılınca Başlat" else "App Auto-Trigger",
+                    badge = if (settings.appTriggerEnabled) {
+                        "${settings.appTriggerPackages.size} ${if (isTr) "uyg." else "apps"}"
+                    } else {
+                        if (isTr) "Kapalı" else "Off"
+                    },
+                    expanded = expandedSection == "trigger",
+                    onToggle = {
+                        onRefreshUsageAccess()
+                        expandedSection = if (expandedSection == "trigger") null else "trigger"
+                    }
+                ) {
+                    if (!usageAccessGranted) {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 10.dp),
+                            color = palette.statusWarning.copy(alpha = 0.12f),
+                            border = BorderStroke(0.75.dp, palette.statusWarning.copy(alpha = 0.45f)),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (isTr) "Kullanım Erişimi İzni Gerekli" else "Usage Access Required",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = palette.textPrimary
+                                    )
+                                    Text(
+                                        text = if (isTr) "Roblox veya Discord açıldığını algılamak için Android kullanım izni ver." else "Allow Android usage access to detect when selected apps launch.",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = palette.textSecondary
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                OutlinedButton(
+                                    onClick = {
+                                        runCatching {
+                                            context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+                                        }
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Text(if (isTr) "İzin Ver" else "Grant", fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
+
+                    SettingSwitchRow(
+                        title = if (isTr) "Akıllı Otomatik Başlatma" else "Smart Auto-Start",
+                        subtitle = if (isTr) "Seçtiğin oyun/uygulama (Roblox, Discord vb.) açılınca OpenDPI otomatik başlar" else "Automatically starts OpenDPI when chosen apps open",
+                        checked = settings.appTriggerEnabled,
+                        onCheckedChange = onAppTriggerToggle
+                    )
+
+                    if (settings.appTriggerEnabled) {
+                        HorizontalDivider(color = palette.borderHairline, modifier = Modifier.padding(vertical = 8.dp))
+                        SettingSwitchRow(
+                            title = if (isTr) "Çıkınca Otomatik Kapat" else "Auto-Stop on Exit",
+                            subtitle = if (isTr) "Seçili uygulamadan çıkınca 8 saniye sonra bağlantıyı kapatır" else "Stops connection 8s after leaving selected apps",
+                            checked = settings.appTriggerAutoStop,
+                            onCheckedChange = onAppTriggerAutoStopToggle
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Button(
+                            onClick = { appPickerMode = "trigger" },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = palette.accentSolid,
+                                contentColor = palette.accentOnSolid
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(46.dp)
+                                .applePressFeedback(pressedScale = 0.97f)
+                        ) {
+                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = if (isTr) "Tetikleyici Uygulamaları Seç (${settings.appTriggerPackages.size})" else "Pick Trigger Apps (${settings.appTriggerPackages.size})",
                                 fontWeight = FontWeight.Bold
                             )
                         }
@@ -2732,11 +2922,18 @@ private fun LogsScreen(
     strings: AppStrings,
     isTr: Boolean,
     logs: List<LogEntry>,
+    dnsQueries: List<DnsQueryLog>,
+    excludedDomains: Set<String>,
+    blockedDomains: Set<String>,
     onClear: () -> Unit,
+    onClearDns: () -> Unit,
+    onBlockDnsDomain: (String) -> Unit,
+    onBypassDnsDomain: (String) -> Unit,
     onCopied: () -> Unit
 ) {
     val palette = LocalOpenDpiPalette.current
     val clipboard = LocalClipboardManager.current
+    var showDnsMonitor by remember { mutableStateOf(false) }
     var levelFilter by remember { mutableStateOf("ALL") }
 
     val filteredLogs = remember(logs, levelFilter) {
@@ -2759,20 +2956,28 @@ private fun LogsScreen(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(strings.logsTitle, style = MaterialTheme.typography.headlineLarge, color = palette.textPrimary)
-                Text(strings.logsDesc, style = MaterialTheme.typography.labelMedium, color = palette.textSecondary)
+                Text(
+                    text = if (showDnsMonitor) {
+                        if (isTr) "Tek tıkla reklam engelle veya DPI muafiyetine ekle" else "One-tap block ads or whitelist domain"
+                    } else strings.logsDesc,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = palette.textSecondary
+                )
             }
             Row {
-                IconButton(
-                    onClick = {
-                        val text = filteredLogs.joinToString("\n") { "[${it.timestamp}] [${it.level}] ${it.message}" }
-                        clipboard.setText(AnnotatedString(text))
-                        onCopied()
-                    },
-                    enabled = filteredLogs.isNotEmpty()
-                ) {
-                    Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy", tint = palette.textSecondary)
+                if (!showDnsMonitor) {
+                    IconButton(
+                        onClick = {
+                            val text = filteredLogs.joinToString("\n") { "[${it.timestamp}] [${it.level}] ${it.message}" }
+                            clipboard.setText(AnnotatedString(text))
+                            onCopied()
+                        },
+                        enabled = filteredLogs.isNotEmpty()
+                    ) {
+                        Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy", tint = palette.textSecondary)
+                    }
                 }
-                IconButton(onClick = onClear) {
+                IconButton(onClick = { if (showDnsMonitor) onClearDns() else onClear() }) {
                     Icon(Icons.Rounded.DeleteSweep, contentDescription = "Clear", tint = palette.textSecondary)
                 }
             }
@@ -2780,6 +2985,7 @@ private fun LogsScreen(
 
         Spacer(modifier = Modifier.height(10.dp))
 
+        // Primary Mode Switcher: Engine Logs vs Live DNS Traffic Monitor
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -2789,23 +2995,48 @@ private fun LogsScreen(
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             AppleSegmentButton(
-                label = if (isTr) "Tümü (${logs.size})" else "All (${logs.size})",
-                selected = levelFilter == "ALL",
-                onClick = { levelFilter = "ALL" },
+                label = if (isTr) "Motor Günlüğü (${logs.size})" else "Engine Logs (${logs.size})",
+                selected = !showDnsMonitor,
+                onClick = { showDnsMonitor = false },
                 modifier = Modifier.weight(1f)
             )
             AppleSegmentButton(
-                label = if (isTr) "Uyarı" else "Warn",
-                selected = levelFilter == "WARN",
-                onClick = { levelFilter = "WARN" },
+                label = if (isTr) "Canlı DNS (${dnsQueries.size})" else "Live DNS (${dnsQueries.size})",
+                selected = showDnsMonitor,
+                onClick = { showDnsMonitor = true },
                 modifier = Modifier.weight(1f)
             )
-            AppleSegmentButton(
-                label = if (isTr) "Hata" else "Error",
-                selected = levelFilter == "ERROR",
-                onClick = { levelFilter = "ERROR" },
-                modifier = Modifier.weight(1f)
-            )
+        }
+
+        if (!showDnsMonitor) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(palette.bgControl)
+                    .padding(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                AppleSegmentButton(
+                    label = if (isTr) "Tümü" else "All",
+                    selected = levelFilter == "ALL",
+                    onClick = { levelFilter = "ALL" },
+                    modifier = Modifier.weight(1f)
+                )
+                AppleSegmentButton(
+                    label = if (isTr) "Uyarı" else "Warn",
+                    selected = levelFilter == "WARN",
+                    onClick = { levelFilter = "WARN" },
+                    modifier = Modifier.weight(1f)
+                )
+                AppleSegmentButton(
+                    label = if (isTr) "Hata" else "Error",
+                    selected = levelFilter == "ERROR",
+                    onClick = { levelFilter = "ERROR" },
+                    modifier = Modifier.weight(1f)
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(10.dp))
@@ -2816,29 +3047,110 @@ private fun LogsScreen(
             border = BorderStroke(0.75.dp, palette.borderHairline),
             shape = RoundedCornerShape(16.dp)
         ) {
-            if (filteredLogs.isEmpty()) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(strings.logsEmpty, color = palette.textSecondary, style = MaterialTheme.typography.bodyMedium)
+            if (showDnsMonitor) {
+                if (dnsQueries.isEmpty()) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(
+                            text = if (isTr) "Henüz DNS sorgusu yok. OpenDPI bağlıyken canlı akış burada görünür." else "No DNS queries yet. Live traffic appears here when connected.",
+                            color = palette.textSecondary,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(24.dp)
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(dnsQueries.asReversed()) { q ->
+                            val statusColor = when (q.outcome) {
+                                DnsQueryOutcome.BLOCKED -> palette.statusError
+                                DnsQueryOutcome.CACHED -> palette.statusInfo
+                                DnsQueryOutcome.ALLOWED -> palette.statusSuccess
+                                DnsQueryOutcome.FAILED -> palette.statusWarning
+                            }
+                            val statusTag = when (q.outcome) {
+                                DnsQueryOutcome.BLOCKED -> if (isTr) "ENGELLİ" else "BLOCKED"
+                                DnsQueryOutcome.CACHED -> "RAM <1 ms"
+                                DnsQueryOutcome.ALLOWED -> "${q.latencyMs} ms"
+                                DnsQueryOutcome.FAILED -> "ERR"
+                            }
+                            val isAlreadyBlocked = blockedDomains.contains(q.domain)
+                            val isAlreadyExcluded = excludedDomains.contains(q.domain)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(palette.bgSurface)
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = q.domain,
+                                        color = palette.textPrimary,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text(q.timestamp, color = palette.textTertiary, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                                        Text(statusTag, color = statusColor, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                                IconButton(
+                                    onClick = { onBypassDnsDomain(q.domain) },
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Public,
+                                        contentDescription = if (isTr) "DPI Muafiyeti" else "Whitelist",
+                                        tint = if (isAlreadyExcluded) palette.statusSuccess else palette.textTertiary,
+                                        modifier = Modifier.size(17.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onBlockDnsDomain(q.domain) },
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Block,
+                                        contentDescription = if (isTr) "Engelle" else "Block",
+                                        tint = if (isAlreadyBlocked || q.outcome == DnsQueryOutcome.BLOCKED) palette.statusError else palette.textTertiary,
+                                        modifier = Modifier.size(17.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    items(filteredLogs.asReversed()) { entry ->
-                        val levelColor = when (entry.level) {
-                            "ERROR" -> palette.statusError
-                            "WARN" -> palette.statusWarning
-                            else -> palette.statusSuccess
+                if (filteredLogs.isEmpty()) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(strings.logsEmpty, color = palette.textSecondary, style = MaterialTheme.typography.bodyMedium)
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(filteredLogs.asReversed()) { entry ->
+                            val levelColor = when (entry.level) {
+                                "ERROR" -> palette.statusError
+                                "WARN" -> palette.statusWarning
+                                else -> palette.statusSuccess
+                            }
+                            Text(
+                                text = "[${entry.timestamp}] [${entry.level}] ${entry.message}",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.5.sp,
+                                lineHeight = 16.sp,
+                                color = levelColor
+                            )
                         }
-                        Text(
-                            text = "[${entry.timestamp}] [${entry.level}] ${entry.message}",
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 11.5.sp,
-                            lineHeight = 16.sp,
-                            color = levelColor
-                        )
                     }
                 }
             }

@@ -20,6 +20,9 @@ class BootReceiver : BroadcastReceiver() {
                 if (settings.autoStartOnBoot && VpnService.prepare(context) == null) {
                     OpenDpiVpnService.start(context.applicationContext)
                 }
+                if (settings.appTriggerEnabled && settings.appTriggerPackages.isNotEmpty()) {
+                    AppTriggerService.sync(context.applicationContext, true, true)
+                }
             } finally {
                 pendingResult.finish()
             }

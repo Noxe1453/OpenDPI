@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -40,7 +41,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
@@ -234,4 +237,70 @@ fun AmoledSection(
             )
         }
     }
+}
+
+/**
+ * Lightweight GPU-cached AMOLED sparkline for in-app live ping & throughput history.
+ * Uses drawWithCache so path & gradient allocations happen only when points change.
+ */
+@Composable
+fun AmoledSparkline(
+    values: List<Long>,
+    lineColor: Color,
+    modifier: Modifier = Modifier
+) {
+    if (values.size < 2) return
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(38.dp)
+            .drawWithCache {
+                val minVal = (values.minOrNull() ?: 0L).toFloat()
+                val maxVal = (values.maxOrNull() ?: 1L).toFloat()
+                val span = (maxVal - minVal).coerceAtLeast(4f)
+                val padY = 4.dp.toPx()
+                val usableH = (size.height - padY * 2f).coerceAtLeast(4f)
+                val stepX = size.width / (values.size - 1).coerceAtLeast(1)
+
+                val linePath = Path()
+                val fillPath = Path()
+                values.forEachIndexed { idx, v ->
+                    val x = idx * stepX
+                    val norm = ((v.toFloat() - minVal) / span).coerceIn(0f, 1f)
+                    val y = padY + usableH * (1f - norm)
+                    if (idx == 0) {
+                        linePath.moveTo(x, y)
+                        fillPath.moveTo(x, size.height)
+                        fillPath.lineTo(x, y)
+                    } else {
+                        val prevX = (idx - 1) * stepX
+                        val prevNorm = ((values[idx - 1].toFloat() - minVal) / span).coerceIn(0f, 1f)
+                        val prevY = padY + usableH * (1f - prevNorm)
+                        val midX = (prevX + x) * 0.5f
+                        linePath.cubicTo(midX, prevY, midX, y, x, y)
+                        fillPath.cubicTo(midX, prevY, midX, y, x, y)
+                    }
+                    if (idx == values.lastIndex) {
+                        fillPath.lineTo(x, size.height)
+                        fillPath.close()
+                    }
+                }
+
+                val fillBrush = Brush.verticalGradient(
+                    colors = listOf(lineColor.copy(alpha = 0.24f), Color.Transparent),
+                    startY = 0f,
+                    endY = size.height
+                )
+                val stroke = Stroke(
+                    width = 1.75.dp.toPx(),
+                    cap = StrokeCap.Round,
+                    join = StrokeJoin.Round
+                )
+
+                onDrawBehind {
+                    drawPath(path = fillPath, brush = fillBrush)
+                    drawPath(path = linePath, color = lineColor, style = stroke)
+                }
+            }
+    )
 }

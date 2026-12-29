@@ -54,6 +54,20 @@ data class LogEntry(
     val message: String
 )
 
+enum class DnsQueryOutcome {
+    ALLOWED,
+    CACHED,
+    BLOCKED,
+    FAILED
+}
+
+data class DnsQueryLog(
+    val timestamp: String,
+    val domain: String,
+    val outcome: DnsQueryOutcome,
+    val latencyMs: Long
+)
+
 data class ProfileTestResult(
     val profileId: String,
     val profileName: String,
@@ -105,6 +119,9 @@ data class AppSettings(
     val excludedDomains: Set<String> = DEFAULT_EXCLUDED_DOMAINS,
     val splitTunnelMode: SplitTunnelMode = SplitTunnelMode.ALL_APPS,
     val selectedPackages: Set<String> = emptySet(),
+    val appTriggerEnabled: Boolean = false,
+    val appTriggerAutoStop: Boolean = false,
+    val appTriggerPackages: Set<String> = emptySet(),
     val ipv6Enabled: Boolean = false,
     val autoStartOnBoot: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.DARK,

@@ -1,0 +1,530 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OpenDPI Desktop</title>
+  <link rel="icon" type="image/png" href="/icon.png" />
+  <style>
+    :root {
+      --bg: #000000;
+      --surface: #000000;
+      --control: #121214;
+      --border: #242428;
+      --border-strong: #3A3A3E;
+      --text: #F5F5F7;
+      --text-2: #9A9AA0;
+      --text-3: #636368;
+      --accent: #30D158;
+      --accent-text: #4AE06D;
+      --accent-bg: #0A2E14;
+      --info: #3B9EFF;
+      --warn: #FF9F0A;
+      --err: #FF453A;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-font-smoothing: antialiased; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", sans-serif;
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      padding: 16px 16px 88px;
+      user-select: none;
+    }
+    .shell { width: 100%; max-width: 440px; display: flex; flex-direction: column; gap: 14px; }
+    .header { display: flex; align-items: center; justify-content: space-between; }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand img { width: 34px; height: 34px; border-radius: 9px; }
+    .brand h1 { font-size: 20px; font-weight: 700; letter-spacing: -0.4px; }
+    .brand p { font-size: 11px; color: var(--text-2); }
+    .chip {
+      font-size: 11px; font-weight: 700; padding: 5px 10px; border-radius: 999px;
+      border: 1px solid var(--border); color: var(--text-2); background: var(--surface);
+      font-variant-numeric: tabular-nums;
+    }
+    .chip.on { color: var(--accent-text); background: var(--accent-bg); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+
+    .orb-wrap { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 10px 0; }
+    .orb-box { position: relative; width: 184px; height: 184px; display: grid; place-items: center; }
+    .orb-aura {
+      position: absolute; inset: 0; border-radius: 50%;
+      background: radial-gradient(circle, var(--accent) 0%, transparent 70%);
+      opacity: 0; transition: opacity 220ms cubic-bezier(0.23, 1, 0.32, 1);
+      pointer-events: none;
+    }
+    .orb-box.on .orb-aura { opacity: 0.24; }
+    .orb-btn {
+      width: 152px; height: 152px; border-radius: 50%;
+      border: 1.5px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--text);
+      cursor: pointer;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+      transition: transform 140ms cubic-bezier(0.23, 1, 0.32, 1), border-color 200ms, background 200ms;
+    }
+    .orb-btn:active { transform: scale(0.93); }
+    .orb-box.on .orb-btn { border-width: 2.25px; border-color: var(--accent); background: var(--accent-bg); color: var(--accent-text); }
+    .orb-label { font-size: 11px; font-weight: 700; letter-spacing: 1.4px; }
+    .status-line { font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; display: flex; gap: 8px; align-items: center; }
+    .sub-line { font-size: 12px; color: var(--text-2); }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 14px 16px;
+      display: flex; flex-direction: column; gap: 10px;
+    }
+    .card-title { font-size: 13px; font-weight: 600; color: var(--text-2); display: flex; justify-content: space-between; align-items: center; }
+    .divider { height: 1px; background: var(--border); width: 100%; }
+
+    .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .row-col { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+    .row-title { font-size: 14px; font-weight: 500; }
+    .row-sub { font-size: 11.5px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    select, input[type="text"], textarea {
+      width: 100%; background: var(--control); color: var(--text);
+      border: 1px solid var(--border); border-radius: 11px;
+      padding: 9px 11px; font-size: 13px; outline: none; font-family: inherit;
+    }
+    select:focus, input:focus, textarea:focus { border-color: var(--accent); }
+
+    .btn {
+      background: var(--accent); color: #000; border: none; border-radius: 11px;
+      padding: 9px 14px; font-size: 13px; font-weight: 700; cursor: pointer;
+      transition: transform 140ms cubic-bezier(0.23, 1, 0.32, 1), opacity 140ms;
+    }
+    .btn:active { transform: scale(0.96); }
+    .btn.ghost {
+      background: var(--control); color: var(--text); border: 1px solid var(--border-strong); font-weight: 600;
+    }
+    .btn:disabled { opacity: 0.5; cursor: default; }
+
+    .switch {
+      width: 44px; height: 26px; border-radius: 999px; background: var(--control);
+      border: 1px solid var(--border-strong); position: relative; cursor: pointer; flex-shrink: 0;
+      transition: background 180ms, border-color 180ms;
+    }
+    .switch::after {
+      content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px;
+      border-radius: 50%; background: var(--text); transition: transform 180ms cubic-bezier(0.23, 1, 0.32, 1);
+    }
+    .switch.on { background: var(--accent); border-color: var(--accent); }
+    .switch.on::after { transform: translateX(18px); background: #000; }
+
+    .skins { display: flex; justify-content: space-between; }
+    .skin-dot {
+      width: 32px; height: 32px; border-radius: 50%; cursor: pointer;
+      border: 2px solid transparent; transition: transform 140ms;
+    }
+    .skin-dot:active { transform: scale(0.9); }
+    .skin-dot.active { border-color: #fff; }
+
+    .spark { width: 100%; height: 42px; display: block; }
+    .diag-row { display: flex; justify-content: space-between; font-size: 13px; padding: 6px 0; border-bottom: 1px solid var(--border); font-variant-numeric: tabular-nums; }
+    .diag-row:last-child { border-bottom: none; }
+    .ok { color: var(--accent-text); font-weight: 700; }
+    .bad { color: var(--err); font-weight: 700; }
+
+    .logs {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; line-height: 1.5;
+      max-height: 260px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px;
+      user-select: text;
+    }
+    .log-INFO { color: var(--accent-text); }
+    .log-WARN { color: var(--warn); }
+    .log-ERROR { color: var(--err); }
+
+    .tabbar {
+      position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%);
+      width: calc(100% - 32px); max-width: 440px;
+      background: #08080A; border: 1px solid var(--border); border-radius: 26px;
+      padding: 6px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px;
+    }
+    .tab {
+      border: none; background: transparent; color: var(--text-2);
+      border-radius: 20px; padding: 9px 6px; font-size: 12px; font-weight: 600; cursor: pointer;
+      transition: background 180ms, color 180ms;
+    }
+    .tab.active { background: var(--accent-bg); color: var(--accent-text); }
+    .hidden { display: none !important; }
+    .toast {
+      position: fixed; bottom: 78px; left: 50%; transform: translateX(-50%);
+      background: #141418; border: 1px solid var(--border-strong); color: var(--text);
+      padding: 8px 14px; border-radius: 12px; font-size: 12px; opacity: 0; pointer-events: none;
+      transition: opacity 180ms;
+    }
+    .toast.show { opacity: 1; }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <div class="header">
+      <div class="brand">
+        <img src="/icon.png" alt="OpenDPI" />
+        <div>
+          <h1>OpenDPI</h1>
+          <p id="platformTag">Desktop • AMOLED DPI Bypass</p>
+        </div>
+      </div>
+      <div id="statusChip" class="chip">KAPALI</div>
+    </div>
+
+    <!-- TAB 1: CONNECT -->
+    <div id="tab-home" class="tab-view" style="display:flex;flex-direction:column;gap:14px;">
+      <div class="orb-wrap">
+        <div id="orbBox" class="orb-box">
+          <div class="orb-aura"></div>
+          <button id="orbBtn" class="orb-btn" onclick="toggleVpn()">
+            <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+              <path d="M12 2v10"/><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/>
+            </svg>
+            <span id="orbLabel" class="orb-label">BAŞLAT</span>
+          </button>
+        </div>
+        <div class="status-line">
+          <span id="uptimeText" style="color:var(--accent-text);"></span>
+          <span id="stateTitle">Başlatmak için dokun</span>
+        </div>
+        <div id="pingBadge" class="sub-line">Uzak VPN sunucusu yok • Yerel 1 ms C motoru</div>
+      </div>
+
+      <div id="sparkCard" class="card hidden">
+        <div class="card-title">
+          <span>Canlı Ping Grafiği</span>
+          <span id="sparkRange" style="color:var(--accent-text);font-variant-numeric:tabular-nums;"></span>
+        </div>
+        <svg id="sparkSvg" class="spark" viewBox="0 0 360 42" preserveAspectRatio="none"></svg>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Hızlı Kontrol</div>
+        <div class="row-col">
+          <span class="row-sub">DPI Profili</span>
+          <select id="profileSelect" onchange="savePatch({selectedProfileId: this.value})"></select>
+        </div>
+        <div class="row-col">
+          <span class="row-sub">Şifreli DNS (DoH)</span>
+          <select id="dnsSelect" onchange="savePatch({dnsProviderId: this.value})"></select>
+        </div>
+        <div class="divider"></div>
+        <div class="row">
+          <div class="row-col">
+            <span class="row-title">Sistem Proxy'sini Otomatik Ayarla</span>
+            <span class="row-sub">Tarayıcı ve uygulamaları 127.0.0.1:10808 üzerinden geçirir</span>
+          </div>
+          <div id="sysProxySwitch" class="switch" onclick="toggleBool('systemProxy')"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="row">
+          <div class="row-col">
+            <span class="row-title">Erişim & Ping Testi</span>
+            <span class="row-sub">Discord, Roblox, Instagram, YouTube</span>
+          </div>
+          <button id="diagBtn" class="btn" onclick="runDiagnostics()">Test Et</button>
+        </div>
+        <div id="diagResults"></div>
+      </div>
+    </div>
+
+    <!-- TAB 2: SETTINGS -->
+    <div id="tab-settings" class="tab-view hidden" style="display:flex;flex-direction:column;gap:14px;">
+      <div class="card">
+        <div class="card-title">AMOLED Renk Paleti</div>
+        <div class="skins" id="skinRow"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Uygulama Açılınca Otomatik Başlat</div>
+        <div class="row">
+          <div class="row-col">
+            <span class="row-title">Akıllı Masaüstü Tetikleyici</span>
+            <span class="row-sub">Discord veya Roblox açılınca OpenDPI otomatik başlar</span>
+          </div>
+          <div id="triggerSwitch" class="switch" onclick="toggleBool('appTriggerEnabled')"></div>
+        </div>
+        <div class="row">
+          <div class="row-col">
+            <span class="row-title">Kapanınca Durdur</span>
+            <span class="row-sub">Seçili uygulamalar kapanınca OpenDPI'ı kapat</span>
+          </div>
+          <div id="triggerAutoStopSwitch" class="switch" onclick="toggleBool('appTriggerAutoStop')"></div>
+        </div>
+        <div class="row-col">
+          <span class="row-sub">İzlenecek işlem adları (virgülle ayır)</span>
+          <div class="row">
+            <input id="triggerProcsInput" type="text" placeholder="discord, roblox, sober" />
+            <button class="btn ghost" onclick="saveTriggerProcs()">Kaydet</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Android ↔ PC Ayar Paylaşımı (JSON)</div>
+        <div class="row">
+          <button class="btn ghost" style="flex:1" onclick="exportJson()">JSON Kopyala</button>
+          <button class="btn ghost" style="flex:1" onclick="toggleImportBox()">JSON İçe Aktar</button>
+        </div>
+        <div id="importBox" class="hidden" style="display:flex;flex-direction:column;gap:8px;">
+          <textarea id="importArea" rows="4" placeholder="OpenDPI JSON yapıştır..."></textarea>
+          <button class="btn" onclick="importJson()">Uygula</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 3: LOGS -->
+    <div id="tab-logs" class="tab-view hidden" style="display:flex;flex-direction:column;gap:14px;">
+      <div class="card">
+        <div class="row">
+          <span class="row-title">Motor Günlüğü</span>
+          <button class="btn ghost" onclick="clearLogs()">Temizle</button>
+        </div>
+        <div id="logsBox" class="logs"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="tabbar">
+    <button class="tab active" onclick="switchTab('home', this)">Bağlantı</button>
+    <button class="tab" onclick="switchTab('settings', this)">Ayarlar</button>
+    <button class="tab" onclick="switchTab('logs', this)">Günlük</button>
+  </div>
+  <div id="toast" class="toast"></div>
+
+  <script>
+    const SKINS = {
+      EMERALD:  { solid: '#30D158', text: '#4AE06D', bg: '#0A2E14' },
+      COBALT:   { solid: '#0A84FF', text: '#4DA3FF', bg: '#082240' },
+      VIOLET:   { solid: '#BF5AF2', text: '#D48BFF', bg: '#2B113B' },
+      AMBER:    { solid: '#FF9F0A', text: '#FFB84D', bg: '#332005' },
+      TITANIUM: { solid: '#E5E5EA', text: '#F5F5F7', bg: '#1C1C20' },
+    };
+    let state = null;
+    let busy = false;
+
+    function toast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      setTimeout(() => el.classList.remove('show'), 2200);
+    }
+
+    function applySkin(name) {
+      const s = SKINS[name] || SKINS.EMERALD;
+      const r = document.documentElement.style;
+      r.setProperty('--accent', s.solid);
+      r.setProperty('--accent-text', s.text);
+      r.setProperty('--accent-bg', s.bg);
+    }
+
+    function switchTab(name, btn) {
+      document.querySelectorAll('.tab-view').forEach(v => v.classList.add('hidden'));
+      document.getElementById('tab-' + name).classList.remove('hidden');
+      document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+      btn.classList.add('active');
+    }
+
+    function fmtUptime(s) {
+      const h = String(Math.floor(s / 3600)).padStart(2, '0');
+      const m = String(Math.floor((s % 3600) / 60)).padStart(2, '0');
+      const sec = String(s % 60).padStart(2, '0');
+      return `${h}:${m}:${sec}`;
+    }
+
+    function renderSparkline(pts) {
+      const card = document.getElementById('sparkCard');
+      if (!state.connected || !pts || pts.length < 2) {
+        card.classList.add('hidden');
+        return;
+      }
+      card.classList.remove('hidden');
+      const min = Math.min(...pts), max = Math.max(...pts);
+      const span = Math.max(4, max - min);
+      document.getElementById('sparkRange').textContent = `${min}–${max} ms`;
+      const w = 360, h = 42, pad = 4;
+      const coords = pts.map((v, i) => {
+        const x = (i / (pts.length - 1)) * w;
+        const y = pad + (h - pad * 2) * (1 - (v - min) / span);
+        return [x.toFixed(1), y.toFixed(1)];
+      });
+      const line = coords.map((c, i) => (i === 0 ? `M${c[0]},${c[1]}` : `L${c[0]},${c[1]}`)).join(' ');
+      const area = `${line} L${w},${h} L0,${h} Z`;
+      const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
+      document.getElementById('sparkSvg').innerHTML = `
+        <defs><linearGradient id="sg" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="${accent}" stop-opacity="0.28"/>
+          <stop offset="100%" stop-color="${accent}" stop-opacity="0"/>
+        </linearGradient></defs>
+        <path d="${area}" fill="url(#sg)"/>
+        <path d="${line}" fill="none" stroke="${accent}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      `;
+    }
+
+    function render(data) {
+      state = data;
+      const s = data.settings;
+      applySkin(s.accentSkin);
+      document.getElementById('platformTag').textContent = `${data.platform} • AMOLED DPI Bypass v${data.version}`;
+
+      const chip = document.getElementById('statusChip');
+      chip.textContent = data.connected ? (data.livePingMs ? `AKTİF • ${data.livePingMs} ms` : 'AKTİF') : 'KAPALI';
+      chip.className = 'chip' + (data.connected ? ' on' : '');
+
+      const orbBox = document.getElementById('orbBox');
+      orbBox.className = 'orb-box' + (data.connected ? ' on' : '');
+      document.getElementById('orbLabel').textContent = data.connected ? 'KAPAT' : 'BAŞLAT';
+      document.getElementById('uptimeText').textContent = data.connected ? fmtUptime(data.uptimeSec) : '';
+      document.getElementById('stateTitle').textContent = data.connected ? 'Özgür Erişim Aktif' : 'Başlatmak için dokun';
+      document.getElementById('pingBadge').textContent = data.connected
+        ? `127.0.0.1:${s.listenPort} • ${data.systemProxyActive ? 'Sistem Proxy Aktif' : 'Manuel Proxy'}`
+        : 'Uzak VPN sunucusu yok • Yerel 1 ms C motoru';
+
+      renderSparkline(data.pingHistory);
+
+      const pSel = document.getElementById('profileSelect');
+      if (pSel.options.length === 0) {
+        data.profiles.forEach(p => {
+          const o = document.createElement('option');
+          o.value = p.id; o.textContent = p.name;
+          pSel.appendChild(o);
+        });
+      }
+      pSel.value = s.selectedProfileId;
+
+      const dSel = document.getElementById('dnsSelect');
+      if (dSel.options.length === 0) {
+        data.dnsProviders.forEach(d => {
+          const o = document.createElement('option');
+          o.value = d.id; o.textContent = d.name;
+          dSel.appendChild(o);
+        });
+      }
+      dSel.value = s.dnsProviderId;
+
+      document.getElementById('sysProxySwitch').className = 'switch' + (s.systemProxy ? ' on' : '');
+      document.getElementById('triggerSwitch').className = 'switch' + (s.appTriggerEnabled ? ' on' : '');
+      document.getElementById('triggerAutoStopSwitch').className = 'switch' + (s.appTriggerAutoStop ? ' on' : '');
+
+      const procInput = document.getElementById('triggerProcsInput');
+      if (document.activeElement !== procInput) {
+        procInput.value = (s.appTriggerProcesses || []).join(', ');
+      }
+
+      const skinRow = document.getElementById('skinRow');
+      skinRow.innerHTML = '';
+      Object.entries(SKINS).forEach(([key, val]) => {
+        const dot = document.createElement('div');
+        dot.className = 'skin-dot' + (s.accentSkin === key ? ' active' : '');
+        dot.style.background = val.solid;
+        dot.title = key;
+        dot.onclick = () => savePatch({ accentSkin: key });
+        skinRow.appendChild(dot);
+      });
+
+      const logsBox = document.getElementById('logsBox');
+      logsBox.innerHTML = [...data.logs].reverse().map(l =>
+        `<div class="log-${l.level}">[${l.timestamp}] [${l.level}] ${l.message}</div>`
+      ).join('') || '<div style="color:var(--text-3)">Henüz kayıt yok.</div>';
+    }
+
+    async function fetchState() {
+      try {
+        const r = await fetch('/api/state');
+        render(await r.json());
+      } catch {}
+    }
+
+    async function toggleVpn() {
+      if (busy || !state) return;
+      busy = true;
+      const endpoint = state.connected ? '/api/stop' : '/api/start';
+      const r = await fetch(endpoint, { method: 'POST' });
+      const data = await r.json();
+      if (data.error) toast('Hata: ' + data.error);
+      render(data);
+      busy = false;
+    }
+
+    async function savePatch(patch) {
+      const r = await fetch('/api/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patch),
+      });
+      render(await r.json());
+    }
+
+    function toggleBool(key) {
+      if (!state) return;
+      savePatch({ [key]: !state.settings[key] });
+    }
+
+    function saveTriggerProcs() {
+      const raw = document.getElementById('triggerProcsInput').value;
+      const list = raw.split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
+      savePatch({ appTriggerProcesses: list });
+      toast('Tetikleyici uygulamalar kaydedildi.');
+    }
+
+    async function runDiagnostics() {
+      const btn = document.getElementById('diagBtn');
+      const box = document.getElementById('diagResults');
+      btn.disabled = true; btn.textContent = 'Ölçülüyor...';
+      box.innerHTML = '<div style="font-size:12px;color:var(--text-2);padding-top:6px;">Hedefler test ediliyor...</div>';
+      try {
+        const r = await fetch('/api/diagnostics', { method: 'POST' });
+        const { results } = await r.json();
+        box.innerHTML = results.map(x => `
+          <div class="diag-row">
+            <span>${x.name}</span>
+            <span class="${x.reachable ? 'ok' : 'bad'}">${x.reachable ? x.latencyMs + ' ms' : 'Engelli'}</span>
+          </div>
+        `).join('');
+      } finally {
+        btn.disabled = false; btn.textContent = 'Test Et';
+      }
+    }
+
+    async function exportJson() {
+      const r = await fetch('/api/export');
+      const { json } = await r.json();
+      await navigator.clipboard.writeText(json);
+      toast('Android uyumlu JSON panoya kopyalandı.');
+    }
+
+    function toggleImportBox() {
+      document.getElementById('importBox').classList.toggle('hidden');
+    }
+
+    async function importJson() {
+      const text = document.getElementById('importArea').value.trim();
+      if (!text) return;
+      const r = await fetch('/api/import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ json: text }),
+      });
+      const data = await r.json();
+      if (data.error) toast('Hata: ' + data.error);
+      else {
+        render(data);
+        toggleImportBox();
+        toast('Ayarlar içe aktarıldı.');
+      }
+    }
+
+    async function clearLogs() {
+      const r = await fetch('/api/clear-logs', { method: 'POST' });
+      render(await r.json());
+    }
+
+    fetchState();
+    setInterval(fetchState, 1500);
+  </script>
+</body>
+</html>
