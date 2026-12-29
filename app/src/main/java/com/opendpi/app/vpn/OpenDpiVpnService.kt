@@ -4,17 +4,21 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
+import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.os.PowerManager
 import android.service.quicksettings.TileService
 import androidx.core.app.NotificationCompat
 import com.opendpi.app.MainActivity
@@ -42,7 +46,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.ServerSocket
+import java.net.Socket
 
 class OpenDpiVpnService : VpnService() {
 
@@ -52,8 +58,12 @@ class OpenDpiVpnService : VpnService() {
     private var tunInterface: ParcelFileDescriptor? = null
     private var dohServer: LocalDohServer? = null
     private var statsJob: Job? = null
+    private var pingJob: Job? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var resilienceReceiver: BroadcastReceiver? = null
     private var lastNetworkKind: NetworkKind = NetworkKind.OTHER
+    private var lastResilienceRefreshMs: Long = 0L
+    private var lastDirectUdpActive: Boolean = true
     private var watchdogRestarts = 0
     private lateinit var preferencesRepository: PreferencesRepository
 
@@ -78,6 +88,11 @@ class OpenDpiVpnService : VpnService() {
                     startTunnel()
                 }
             }
+            ACTION_REFRESH -> {
+                serviceScope.launch {
+                    refreshActiveSession(reason = "Manuel tazeleme", force = true)
+                }
+            }
             else -> {
                 serviceScope.launch {
                     startTunnel()
@@ -100,8 +115,10 @@ class OpenDpiVpnService : VpnService() {
     override fun onDestroy() {
         super.onDestroy()
         unregisterNetworkMonitor()
+        unregisterResilienceReceiver()
         runCatching {
             statsJob?.cancel()
+            pingJob?.cancel()
             TunnelNative.TProxyStopService()
             tunInterface?.close()
             ByeDpiNative.nativeStop()
@@ -205,6 +222,7 @@ class OpenDpiVpnService : VpnService() {
             val profileTokens = DpiProfiles.tokenizeArgs(effectiveArgs)
             val usesUdpDesync = profileTokens.any { it == "-a" || it == "--udp-fake" }
             val directUdpEnabled = !usesUdpDesync
+            lastDirectUdpActive = directUdpEnabled
             TunnelNative.TProxyConfigureDirectUdp(
                 enabled = directUdpEnabled,
                 dohPort = dohPort,
@@ -233,11 +251,13 @@ class OpenDpiVpnService : VpnService() {
             VpnStateManager.log("OpenDPI aktif! Tüm trafik yerel DPI bypass tünelinden geçiyor.")
             updateNotification(
                 "Aktif • ${networkKind.label}",
-                "${profile.name} • $dnsLabel"
+                buildNotificationSubtitle(profile.name, dnsLabel, null)
             )
             registerNetworkMonitor()
+            registerResilienceReceiver()
             requestTileRefresh()
             startStatsLoop()
+            startLivePingLoop()
         } catch (e: Exception) {
             VpnStateManager.log("Başlatma hatası: ${e.message}", "ERROR")
             cleanupInternal()
@@ -258,6 +278,7 @@ class OpenDpiVpnService : VpnService() {
         VpnStateManager.setStatus(ConnectionStatus.STOPPING)
         VpnStateManager.log("OpenDPI durduruluyor...")
         unregisterNetworkMonitor()
+        unregisterResilienceReceiver()
         cleanupInternal()
         VpnStateManager.setStatus(ConnectionStatus.DISCONNECTED)
         VpnStateManager.log("OpenDPI durduruldu.")
@@ -267,6 +288,8 @@ class OpenDpiVpnService : VpnService() {
     private fun cleanupInternal() {
         statsJob?.cancel()
         statsJob = null
+        pingJob?.cancel()
+        pingJob = null
 
         runCatching { TunnelNative.TProxyStopService() }
         runCatching { tunInterface?.close() }
@@ -277,12 +300,20 @@ class OpenDpiVpnService : VpnService() {
         dohServer = null
     }
 
+    @Suppress("DEPRECATION")
     private fun detectCurrentNetworkKind(): NetworkKind {
         val cm = getSystemService(ConnectivityManager::class.java) ?: return NetworkKind.OTHER
-        val networks = cm.allNetworks
+        val active = cm.activeNetwork
+        if (active != null) {
+            val activeCaps = cm.getNetworkCapabilities(active)
+            if (activeCaps != null && activeCaps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)) {
+                if (activeCaps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return NetworkKind.WIFI
+                if (activeCaps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) return NetworkKind.CELLULAR
+            }
+        }
         var hasWifi = false
         var hasCellular = false
-        for (net in networks) {
+        for (net in cm.allNetworks) {
             val caps = cm.getNetworkCapabilities(net) ?: continue
             if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) continue
             if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)) continue
@@ -313,6 +344,12 @@ class OpenDpiVpnService : VpnService() {
                 handleUnderlyingNetworkChange()
             }
 
+            override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
+                serviceScope.launch {
+                    refreshActiveSession(reason = "IP/Ağ bağlantısı güncellendi", force = false)
+                }
+            }
+
             override fun onLost(network: Network) {
                 handleUnderlyingNetworkChange()
             }
@@ -326,6 +363,124 @@ class OpenDpiVpnService : VpnService() {
         networkCallback = null
         val cm = getSystemService(ConnectivityManager::class.java) ?: return
         runCatching { cm.unregisterNetworkCallback(cb) }
+    }
+
+    private fun registerResilienceReceiver() {
+        unregisterResilienceReceiver()
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED)
+        }
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                val action = intent?.action ?: return
+                if (action == PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED) {
+                    val pm = getSystemService(PowerManager::class.java)
+                    if (pm?.isDeviceIdleMode == true) return
+                }
+                serviceScope.launch {
+                    val label = if (action == Intent.ACTION_SCREEN_ON) "Ekran uyanışı" else "Doze çıkışı"
+                    refreshActiveSession(reason = label, force = false)
+                }
+            }
+        }
+        resilienceReceiver = receiver
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("DEPRECATION")
+                registerReceiver(receiver, filter)
+            }
+        }
+    }
+
+    private fun unregisterResilienceReceiver() {
+        val r = resilienceReceiver ?: return
+        resilienceReceiver = null
+        runCatching { unregisterReceiver(r) }
+    }
+
+    private suspend fun refreshActiveSession(reason: String, force: Boolean) {
+        if (VpnStateManager.state.value.status != ConnectionStatus.CONNECTED) return
+        val now = System.currentTimeMillis()
+        if (!force && (now - lastResilienceRefreshMs) < 10_000L) return
+        lastResilienceRefreshMs = now
+
+        if (!TunnelNative.TProxyIsRunning() || !ByeDpiNative.nativeIsRunning()) {
+            VpnStateManager.log("$reason sonrası motor yeniden başlatılıyor...", "WARN")
+            stopTunnel()
+            delay(200L)
+            startTunnel()
+            return
+        }
+
+        dohServer?.refreshConnections()
+        val ping = probeQuickNetworkPingMs()
+        if (ping != null) {
+            VpnStateManager.updateLivePing(ping)
+            val runtime = VpnStateManager.state.value
+            updateNotification(
+                "Aktif • ${runtime.networkKind.label}",
+                buildNotificationSubtitle(runtime.activeProfileName, runtime.activeDnsLabel, ping)
+            )
+            requestTileRefresh()
+        }
+        if (force) {
+            VpnStateManager.log("$reason tamamlandı (${ping?.let { "$it ms" } ?: "DNS tazelendi"}).")
+        }
+    }
+
+    private fun startLivePingLoop() {
+        pingJob?.cancel()
+        pingJob = serviceScope.launch {
+            while (isActive && VpnStateManager.state.value.status == ConnectionStatus.CONNECTED) {
+                val pm = getSystemService(PowerManager::class.java)
+                val interactive = pm?.isInteractive ?: true
+                if (interactive || VpnStateManager.state.value.livePingMs == null) {
+                    val ping = probeQuickNetworkPingMs()
+                    if (ping != null) {
+                        val prev = VpnStateManager.state.value.livePingMs
+                        VpnStateManager.updateLivePing(ping)
+                        if (prev == null || kotlin.math.abs(prev - ping) >= 5L) {
+                            val runtime = VpnStateManager.state.value
+                            updateNotification(
+                                "Aktif • ${runtime.networkKind.label}",
+                                buildNotificationSubtitle(runtime.activeProfileName, runtime.activeDnsLabel, ping)
+                            )
+                            requestTileRefresh()
+                        }
+                    }
+                }
+                delay(15_000L)
+            }
+        }
+    }
+
+    private fun probeQuickNetworkPingMs(): Long? {
+        val targets = listOf("1.1.1.1", "8.8.8.8")
+        for (host in targets) {
+            val t0 = System.nanoTime()
+            val ok = runCatching {
+                Socket().use { sock ->
+                    sock.tcpNoDelay = true
+                    sock.connect(InetSocketAddress(host, 443), 1500)
+                }
+                true
+            }.getOrDefault(false)
+            if (ok) {
+                return ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(1L)
+            }
+        }
+        return null
+    }
+
+    private fun buildNotificationSubtitle(profileName: String, dnsLabel: String, pingMs: Long?): String {
+        val shortProfile = profileName.substringBefore(" (")
+        val parts = mutableListOf(shortProfile)
+        if (pingMs != null) parts.add("$pingMs ms")
+        if (lastDirectUdpActive) parts.add("Direct UDP") else parts.add(dnsLabel)
+        return parts.joinToString(" • ")
     }
 
     private fun handleUnderlyingNetworkChange() {
@@ -360,10 +515,13 @@ class OpenDpiVpnService : VpnService() {
             }
 
             val runtime = VpnStateManager.state.value
+            val ping = probeQuickNetworkPingMs()
+            if (ping != null) VpnStateManager.updateLivePing(ping)
             updateNotification(
                 "Aktif • ${newKind.label}",
-                "${runtime.activeProfileName} • ${runtime.activeDnsLabel}"
+                buildNotificationSubtitle(runtime.activeProfileName, runtime.activeDnsLabel, ping ?: runtime.livePingMs)
             )
+            requestTileRefresh()
         }
     }
 
@@ -589,6 +747,7 @@ class OpenDpiVpnService : VpnService() {
         const val ACTION_START = "com.opendpi.app.ACTION_START"
         const val ACTION_STOP = "com.opendpi.app.ACTION_STOP"
         const val ACTION_RESTART = "com.opendpi.app.ACTION_RESTART"
+        const val ACTION_REFRESH = "com.opendpi.app.ACTION_REFRESH"
 
         private const val CHANNEL_ID = "opendpi_vpn_channel"
         private const val NOTIFICATION_ID = 1001
@@ -617,6 +776,13 @@ class OpenDpiVpnService : VpnService() {
                 action = ACTION_RESTART
             }
             context.startForegroundService(intent)
+        }
+
+        fun refresh(context: Context) {
+            val intent = Intent(context, OpenDpiVpnService::class.java).apply {
+                action = ACTION_REFRESH
+            }
+            context.startService(intent)
         }
     }
 }

@@ -6,19 +6,22 @@
     android:background="@drawable/widget_bg"
     android:gravity="center_vertical"
     android:orientation="horizontal"
-    android:padding="14dp">
+    android:paddingStart="14dp"
+    android:paddingEnd="14dp"
+    android:paddingTop="12dp"
+    android:paddingBottom="12dp">
 
     <ImageView
-        android:layout_width="32dp"
-        android:layout_height="32dp"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
         android:contentDescription="@string/app_name"
-        android:src="@drawable/ic_shield_notification"
-        android:tint="#34D399" />
+        android:scaleType="fitCenter"
+        android:src="@mipmap/ic_launcher" />
 
     <LinearLayout
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginStart="10dp"
+        android:layout_marginStart="12dp"
         android:layout_marginEnd="10dp"
         android:layout_weight="1"
         android:orientation="vertical">
@@ -30,7 +33,7 @@
             android:ellipsize="end"
             android:maxLines="1"
             android:text="KAPALI"
-            android:textColor="#F1F5F9"
+            android:textColor="#F5F5F7"
             android:textSize="13sp"
             android:textStyle="bold" />
 
@@ -38,21 +41,22 @@
             android:id="@+id/widget_profile_text"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
             android:ellipsize="end"
             android:maxLines="1"
-            android:text="Dokun ve Başlat"
-            android:textColor="#94A3B8"
+            android:text="OpenDPI • Dokun ve Başlat"
+            android:textColor="#8E8E93"
             android:textSize="11sp" />
     </LinearLayout>
 
     <TextView
         android:id="@+id/widget_toggle_button"
-        android:layout_width="68dp"
+        android:layout_width="70dp"
         android:layout_height="36dp"
         android:background="@drawable/widget_btn_inactive"
         android:gravity="center"
         android:text="AÇ"
-        android:textColor="#FFFFFF"
+        android:textColor="#F5F5F7"
         android:textSize="12sp"
         android:textStyle="bold" />
 </LinearLayout>

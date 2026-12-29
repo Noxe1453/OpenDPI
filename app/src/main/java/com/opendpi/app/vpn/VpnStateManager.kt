@@ -21,6 +21,7 @@ data class VpnRuntimeState(
     val activeSocksPort: Int = -1,
     val activeDohPort: Int = -1,
     val blockedAdsCount: Long = 0L,
+    val livePingMs: Long? = null,
     val connectedSinceMs: Long? = null,
     val stats: TrafficStats = TrafficStats(),
     val errorMessage: String? = null
@@ -57,6 +58,7 @@ object VpnStateManager {
                 activeSocksPort = if (disconnected) -1 else socksPort,
                 activeDohPort = if (disconnected) -1 else dohPort,
                 blockedAdsCount = if (disconnected) 0L else prev.blockedAdsCount,
+                livePingMs = if (disconnected) null else prev.livePingMs,
                 connectedSinceMs = when (status) {
                     ConnectionStatus.CONNECTED -> prev.connectedSinceMs ?: System.currentTimeMillis()
                     ConnectionStatus.DISCONNECTED, ConnectionStatus.ERROR -> null
@@ -78,6 +80,10 @@ object VpnStateManager {
 
     fun updateBlockedAdsCount(count: Long) {
         _state.update { it.copy(blockedAdsCount = count) }
+    }
+
+    fun updateLivePing(ms: Long?) {
+        _state.update { it.copy(livePingMs = ms) }
     }
 
     fun log(message: String, level: String = "INFO") {

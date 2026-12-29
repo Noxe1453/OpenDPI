@@ -70,22 +70,32 @@ class OpenDpiWidgetProvider : AppWidgetProvider() {
             val isBusy = state.status == ConnectionStatus.CONNECTING || state.status == ConnectionStatus.STOPPING
 
             val views = RemoteViews(context.packageName, R.layout.widget_opendpi)
+            val pingSuffix = state.livePingMs?.let { " • $it ms" } ?: ""
             views.setTextViewText(
                 R.id.widget_status_text,
                 when {
-                    isOn -> "AKTİF • ${state.networkKind.label}"
+                    isOn -> "AKTİF$pingSuffix"
                     isBusy -> "BAĞLANIYOR..."
                     else -> "KAPALI"
                 }
             )
+            views.setTextColor(
+                R.id.widget_status_text,
+                if (isOn) 0xFF30D158.toInt() else 0xFFF5F5F7.toInt()
+            )
+            val shortProfile = state.activeProfileName.substringBefore(" (")
             views.setTextViewText(
                 R.id.widget_profile_text,
-                if (isOn && state.activeProfileName.isNotBlank()) state.activeProfileName
-                else "Dokun ve Başlat"
+                if (isOn && shortProfile.isNotBlank()) "$shortProfile • ${state.networkKind.label}"
+                else "OpenDPI • Dokun ve Başlat"
             )
             views.setTextViewText(
                 R.id.widget_toggle_button,
                 if (isOn) "KAPAT" else "AÇ"
+            )
+            views.setTextColor(
+                R.id.widget_toggle_button,
+                if (isOn) 0xFF000000.toInt() else 0xFFF5F5F7.toInt()
             )
             views.setInt(
                 R.id.widget_toggle_button,

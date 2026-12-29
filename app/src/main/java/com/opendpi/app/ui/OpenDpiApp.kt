@@ -1,5 +1,7 @@
 package com.opendpi.app.ui
 
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -58,6 +60,7 @@ import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
@@ -65,6 +68,7 @@ import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -138,6 +142,7 @@ import com.opendpi.app.ui.components.applePressFeedback
 import com.opendpi.app.ui.theme.LocalOpenDpiPalette
 import com.opendpi.app.ui.theme.skinPreviewColor
 import com.opendpi.app.vpn.VpnRuntimeState
+import com.opendpi.app.widget.OpenDpiWidgetProvider
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -283,6 +288,7 @@ fun OpenDpiApp(
                     beforeAfterResults = beforeAfterResults,
                     isRunningComparison = isRunningComparison,
                     onToggleVpn = onToggleVpn,
+                    onRefreshConnection = viewModel::refreshConnection,
                     onQuickPickProfile = { showProfileSheet = true },
                     onQuickPickDns = { showDnsSheet = true },
                     onQuickDohToggle = viewModel::setDohEnabled,
@@ -336,6 +342,7 @@ fun OpenDpiApp(
                     onIpv6Toggle = viewModel::setIpv6Enabled,
                     onAutoStartToggle = viewModel::setAutoStartOnBoot,
                     onReopenOnboarding = { viewModel.setOnboardingCompleted(false) },
+                    onShowBanner = { msg -> uiScope.launch { snackbarHostState.showSnackbar(msg) } },
                     onExportConfig = {
                         val json = viewModel.exportConfigJson()
                         uiScope.launch {
@@ -692,6 +699,7 @@ private fun ConnectScreen(
     beforeAfterResults: List<BeforeAfterTargetResult>,
     isRunningComparison: Boolean,
     onToggleVpn: () -> Unit,
+    onRefreshConnection: () -> Unit,
     onQuickPickProfile: () -> Unit,
     onQuickPickDns: () -> Unit,
     onQuickDohToggle: (Boolean) -> Unit,
@@ -790,6 +798,27 @@ private fun ConnectScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (isConnected) {
+                        Surface(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .applePressFeedback(
+                                    pressedScale = 0.90f,
+                                    hapticOnPress = true,
+                                    onClick = onRefreshConnection
+                                ),
+                            shape = CircleShape,
+                            color = palette.bgSurface,
+                            border = BorderStroke(0.75.dp, palette.borderHairline)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.Rounded.Refresh,
+                                    contentDescription = if (isTr) "Bağlantıyı Tazele" else "Refresh Connection",
+                                    tint = palette.accentText,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
                         NetworkBadge(kind = vpnState.networkKind)
                     }
                     StatusChip(status = vpnState.status, strings = strings)
@@ -906,33 +935,53 @@ private fun ConnectScreen(
                     )
                 }
 
-                if (directUdpActive || (isConnected && settings.adBlockEnabled && settings.dohEnabled)) {
+                if (isConnected) {
+                    val livePing = vpnState.livePingMs
+                    val pingColor = when {
+                        livePing == null -> palette.accentText
+                        livePing <= 60L -> palette.statusSuccess
+                        livePing <= 150L -> palette.statusWarning
+                        else -> palette.statusError
+                    }
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (directUdpActive) {
-                            Surface(
-                                color = palette.accentContainer,
-                                shape = RoundedCornerShape(50),
-                                border = BorderStroke(0.75.dp, palette.accentSolid.copy(alpha = 0.4f))
+                        Surface(
+                            modifier = Modifier.applePressFeedback(
+                                pressedScale = 0.95f,
+                                hapticOnPress = true,
+                                onClick = onRefreshConnection
+                            ),
+                            color = palette.accentContainer,
+                            shape = RoundedCornerShape(50),
+                            border = BorderStroke(0.75.dp, pingColor.copy(alpha = 0.45f))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(Icons.Rounded.Bolt, contentDescription = null, tint = palette.accentText, modifier = Modifier.size(13.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = "Direct UDP • 0-Hop",
-                                        color = palette.accentText,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
+                                Icon(Icons.Rounded.Bolt, contentDescription = null, tint = pingColor, modifier = Modifier.size(13.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                val badgeText = buildString {
+                                    if (livePing != null) {
+                                        append("$livePing ms")
+                                        if (directUdpActive) append(" • Direct UDP")
+                                    } else if (directUdpActive) {
+                                        append("Direct UDP • 0-Hop")
+                                    } else {
+                                        append(if (isTr) "Ölçülüyor..." else "Probing...")
+                                    }
                                 }
+                                Text(
+                                    text = badgeText,
+                                    color = pingColor,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                    fontWeight = FontWeight.SemiBold
+                                )
                             }
                         }
-                        if (isConnected && settings.adBlockEnabled && settings.dohEnabled) {
+                        if (settings.adBlockEnabled && settings.dohEnabled) {
                             Surface(
                                 color = palette.bgSurface,
                                 shape = RoundedCornerShape(50),
@@ -1802,6 +1851,7 @@ private fun SettingsScreen(
     onIpv6Toggle: (Boolean) -> Unit,
     onAutoStartToggle: (Boolean) -> Unit,
     onReopenOnboarding: () -> Unit,
+    onShowBanner: (String) -> Unit,
     onExportConfig: () -> String,
     onImportConfig: (String) -> Unit
 ) {
@@ -2428,6 +2478,69 @@ private fun SettingsScreen(
                         AppleSegmentButton("Türkçe", settings.appLanguage == AppLanguage.TR, { onLanguageChange(AppLanguage.TR) }, Modifier.weight(1f))
                         AppleSegmentButton("English", settings.appLanguage == AppLanguage.EN, { onLanguageChange(AppLanguage.EN) }, Modifier.weight(1f))
                     }
+                }
+
+                HorizontalDivider(color = palette.borderHairline, modifier = Modifier.padding(vertical = 8.dp))
+
+                // Optional Home Screen Widget setup row
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .applePressFeedback(
+                            pressedScale = 0.985f,
+                            hapticOnPress = true,
+                            onClick = {
+                                val manager = AppWidgetManager.getInstance(context)
+                                val provider = ComponentName(context, OpenDpiWidgetProvider::class.java)
+                                val pinned = runCatching {
+                                    if (manager.isRequestPinAppWidgetSupported) {
+                                        manager.requestPinAppWidget(provider, null, null)
+                                    } else {
+                                        false
+                                    }
+                                }.getOrDefault(false)
+                                if (!pinned) {
+                                    onShowBanner(
+                                        if (isTr) "Ana ekrana uzun bas → Widget'lar → OpenDPI yolunu izle."
+                                        else "Long-press Home screen → Widgets → OpenDPI."
+                                    )
+                                }
+                            }
+                        )
+                        .padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(palette.bgControl),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Rounded.Widgets, contentDescription = null, tint = palette.accentText, modifier = Modifier.size(18.dp))
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (isTr) "Widget Ayarla" else "Home Screen Widget",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = palette.textPrimary
+                        )
+                        Text(
+                            text = if (isTr) "İsteğe bağlı • Tek tık AMOLED ana ekran kısayolu" else "Optional • One-tap AMOLED home screen toggle",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.textSecondary
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (isTr) "Ekle" else "Add",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.accentText,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = palette.textTertiary, modifier = Modifier.size(18.dp))
                 }
 
                 HorizontalDivider(color = palette.borderHairline, modifier = Modifier.padding(vertical = 8.dp))

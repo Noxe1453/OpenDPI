@@ -121,6 +121,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _statusBanner.value = null
     }
 
+    fun refreshConnection() {
+        if (vpnState.value.status == ConnectionStatus.CONNECTED) {
+            OpenDpiVpnService.refresh(getApplication())
+            _statusBanner.value = if (settings.value.appLanguage == AppLanguage.TR) {
+                "Bağlantı ve DNS soketleri tazeleniyor..."
+            } else {
+                "Refreshing connection & DNS sockets..."
+            }
+        }
+    }
+
     fun selectProfile(profileId: String) {
         viewModelScope.launch {
             repo.setSelectedProfile(profileId)
