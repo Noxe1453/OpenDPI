@@ -44,6 +44,7 @@ if ($PackageExe) {
     Write-Host "[OpenDPI] Packaging standalone OpenDPI-Desktop.exe with PyInstaller..."
     python -m PyInstaller --noconfirm --onefile --windowed `
         --name "OpenDPI-Desktop" `
+        --icon "$DesktopDir\assets\opendpi_icon.ico" `
         --add-data "$DesktopDir\ui;ui" `
         --add-data "$DesktopDir\assets;assets" `
         --add-data "$BinDir\ciadpi.exe;bin" `

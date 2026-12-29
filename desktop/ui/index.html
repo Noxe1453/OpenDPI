@@ -3,8 +3,10 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1" />
-<title>OpenDPI Desktop v1.0.0</title>
-<link rel="icon" href="/icon.png" />
+<title>OpenDPI</title>
+<link rel="icon" type="image/png" sizes="192x192" href="/icon.png" />
+<link rel="manifest" href="/manifest.json" />
+<meta name="theme-color" content="#000000" />
 <style>
   :root {
     --bg: #000000;
@@ -1651,7 +1653,7 @@ async function runCompare() {
       <div class="diag-row">
         <span style="font-weight:600">${escHtml(r.name)}</span>
         <div style="display:flex;gap:6px;align-items:center">
-          <span class="badge ${r.directReachable ? 'neutral' : 'err'}">${t("direct")}: ${r.directReachable ? r.directLatencyMs + 'ms' : t("blocked')}</span>
+          <span class="badge ${r.directReachable ? 'neutral' : 'err'}">${t("direct")}: ${r.directReachable ? r.directLatencyMs + 'ms' : t("blocked")}</span>
           <span style="color:var(--text-3)">→</span>
           <span class="badge ${r.bypassReachable ? 'ok' : 'err'}">OpenDPI: ${r.bypassReachable ? r.bypassLatencyMs + 'ms' : t("blocked")}</span>
         </div>
@@ -1778,13 +1780,19 @@ async function openQrModal() {
     const qrHtml = svg
       ? `<div class="qr-box">${svg}</div>`
       : `<div class="card-sub" style="text-align:center;padding:12px">QR SVG üretilemedi; aşağıdaki JSON'u kopyalayabilirsiniz.</div>`;
+    window._lastQrJson = json;
     openModal(t("qrTitle"), `
       <div class="card-sub">${escHtml(t("qrDesc"))}</div>
       ${qrHtml}
       <textarea class="textarea" readonly style="min-height:84px">${escHtml(json)}</textarea>
-      <button class="btn primary" style="width:100%;margin-top:10px" onclick="navigator.clipboard.writeText(${JSON.stringify(json)});showToast('Kopyalandı')">${escHtml(t("copyJson"))}</button>
+      <button class="btn primary" style="width:100%;margin-top:10px" onclick="copyLastQrJson()">${escHtml(t("copyJson"))}</button>
     `);
   } catch (e) { showToast(e.message); }
+}
+function copyLastQrJson() {
+  if (window._lastQrJson && navigator.clipboard) {
+    navigator.clipboard.writeText(window._lastQrJson).then(() => showToast("Kopyalandı")).catch(() => {});
+  }
 }
 
 async function exportConfig() {

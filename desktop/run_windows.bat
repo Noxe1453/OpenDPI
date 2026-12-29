@@ -1,6 +1,5 @@
 @echo off
 setlocal
-title OpenDPI Desktop v1.0.0
 cd /d "%~dp0"
 
 if not exist "bin\ciadpi.exe" (
@@ -13,10 +12,14 @@ if not exist "bin\ciadpi.exe" (
     )
 )
 
-where py >nul 2>nul
+where pyw >nul 2>nul
 if %errorlevel%==0 (
-    py -3 opendpi_desktop.py
-) else (
-    python opendpi_desktop.py
+    start "" pyw -3 -O opendpi_desktop.py %*
+    exit /b 0
 )
-if errorlevel 1 pause
+where pythonw >nul 2>nul
+if %errorlevel%==0 (
+    start "" pythonw -O opendpi_desktop.py %*
+    exit /b 0
+)
+python -O opendpi_desktop.py %*

@@ -8,12 +8,14 @@ mkdir -p "$(dirname "$DESKTOP_FILE")"
 cat > "$DESKTOP_FILE" <<EOF
 [Desktop Entry]
 Type=Application
-Name=OpenDPI Desktop
+Name=OpenDPI
+GenericName=DPI Bypass
 Comment=AMOLED Local DPI Bypass (Zero Speed Loss)
 Exec=$DIR/run.sh
 Icon=$DIR/assets/opendpi_icon.png
 Terminal=false
 Categories=Network;Utility;
+StartupNotify=true
 StartupWMClass=OpenDPI
 EOF
 chmod +x "$DESKTOP_FILE"

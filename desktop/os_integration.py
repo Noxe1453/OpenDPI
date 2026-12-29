@@ -227,6 +227,34 @@ def get_running_processes_blob() -> str:
         return ""
 
 
+def ensure_linux_desktop_entry(base_dir: Path) -> None:
+    """Ensures ~/.local/share/applications/opendpi-desktop.desktop exists so the taskbar shows OpenDPI with its Stealth Delta logo."""
+    if not IS_LINUX:
+        return
+    try:
+        apps_dir = Path.home() / ".local" / "share" / "applications"
+        apps_dir.mkdir(parents=True, exist_ok=True)
+        entry = apps_dir / "opendpi-desktop.desktop"
+        content = (
+            "[Desktop Entry]\n"
+            "Type=Application\n"
+            "Name=OpenDPI\n"
+            "GenericName=DPI Bypass\n"
+            "Comment=AMOLED Local DPI Bypass (Zero Speed Loss)\n"
+            f"Exec={base_dir / 'run.sh'}\n"
+            f"Icon={base_dir / 'assets' / 'opendpi_icon.png'}\n"
+            "Terminal=false\n"
+            "Categories=Network;Utility;\n"
+            "StartupNotify=true\n"
+            "StartupWMClass=OpenDPI\n"
+        )
+        if not entry.exists() or entry.read_text(encoding="utf-8", errors="ignore") != content:
+            entry.write_text(content, encoding="utf-8")
+            entry.chmod(0o755)
+    except Exception:
+        pass
+
+
 def set_os_autostart(enabled: bool, base_dir: Path) -> bool:
     """Enables or disables OpenDPI Desktop auto-start on login (Linux XDG / Windows Registry)."""
     try:
@@ -239,7 +267,7 @@ def set_os_autostart(enabled: bool, base_dir: Path) -> bool:
                     "[Desktop Entry]\n"
                     "Type=Application\n"
                     "Name=OpenDPI Desktop\n"
-                    f"Exec={base_dir / 'run.sh'} --headless\n"
+                    f"Exec={base_dir / 'run.sh'} --tray\n"
                     f"Icon={base_dir / 'assets' / 'opendpi_icon.png'}\n"
                     "Terminal=false\n"
                     "X-GNOME-Autostart-enabled=true\n",
@@ -259,7 +287,7 @@ def set_os_autostart(enabled: bool, base_dir: Path) -> bool:
             )
             if enabled:
                 pyw = shutil.which("pythonw") or sys.executable
-                cmd = f'"{pyw}" "{base_dir / "opendpi_desktop.py"}" --headless'
+                cmd = f'"{pyw}" -O "{base_dir / "opendpi_desktop.py"}" --tray'
                 winreg.SetValueEx(key, "OpenDPI", 0, winreg.REG_SZ, cmd)
             else:
                 try:

@@ -19,7 +19,7 @@ jobs:
 
       - name: Verify Python syntax
         run: |
-          python3 -m py_compile desktop/doh_server.py desktop/os_integration.py desktop/opendpi_desktop.py
+          python3 -m py_compile desktop/doh_server.py desktop/os_integration.py desktop/tray_icon.py desktop/opendpi_desktop.py
 
       - name: Package OpenDPI-Desktop-Linux-x64.tar.gz
         run: |
@@ -45,7 +45,7 @@ jobs:
       - name: Verify Python syntax
         shell: pwsh
         run: |
-          python -m py_compile desktop\doh_server.py desktop\os_integration.py desktop\opendpi_desktop.py
+          python -m py_compile desktop\doh_server.py desktop\os_integration.py desktop\tray_icon.py desktop\opendpi_desktop.py
 
       - name: Package OpenDPI-Desktop-Windows-x64.zip
         shell: pwsh

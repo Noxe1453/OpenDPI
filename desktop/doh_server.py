@@ -433,7 +433,7 @@ class LocalDohServer:
         self._fallback_pool = _DohConnectionPool(self.fallback_url)
         self._cache: dict[tuple[str, int, int], tuple[bytes, float, float]] = {}
         self._cache_lock = threading.Lock()
-        self._executor = ThreadPoolExecutor(max_workers=32, thread_name_prefix="doh")
+        self._executor = ThreadPoolExecutor(max_workers=12, thread_name_prefix="doh")
         self._udp_sock: Optional[socket.socket] = None
         self._running = False
         self.bound_port: int = -1
@@ -442,8 +442,8 @@ class LocalDohServer:
         if self._running:
             return self.bound_port
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 262144)
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 262144)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 65536)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 65536)
         sock.bind(("127.0.0.1", preferred_port))
         sock.settimeout(0.5)
         self._udp_sock = sock

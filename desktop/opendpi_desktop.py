@@ -14,6 +14,8 @@ Full 1-to-1 desktop port of OpenDPI Android:
 from __future__ import annotations
 
 import atexit
+import ctypes
+import gc
 import json
 import os
 import platform
@@ -26,7 +28,6 @@ import sys
 import tempfile
 import threading
 import time
-import webbrowser
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from http import HTTPStatus
@@ -50,6 +51,7 @@ from os_integration import (
     IS_LINUX,
     IS_WINDOWS,
     SystemProxyManager,
+    ensure_linux_desktop_entry,
     generate_qr_svg,
     get_current_wifi_ssid,
     get_running_processes_blob,
@@ -204,9 +206,9 @@ class OpenDpiDesktopEngine:
         self.active_doh_port: int = -1
         self.blocked_ads_count: int = 0
         self.proxy_mgr = SystemProxyManager()
-        self.logs: deque[dict[str, str]] = deque(maxlen=300)
-        self.dns_queries: deque[dict[str, Any]] = deque(maxlen=120)
-        self.ping_history: deque[int] = deque(maxlen=32)
+        self.logs: deque[dict[str, str]] = deque(maxlen=150)
+        self.dns_queries: deque[dict[str, Any]] = deque(maxlen=80)
+        self.ping_history: deque[int] = deque(maxlen=24)
         self.live_ping_ms: Optional[int] = None
         self.current_wifi_ssid: Optional[str] = get_current_wifi_ssid()
         self._last_wifi_ssid: Optional[str] = self.current_wifi_ssid
@@ -215,6 +217,7 @@ class OpenDpiDesktopEngine:
         self._watchdog_restarts = 0
         self._stop_event = threading.Event()
         self._excluded_file = Path(tempfile.gettempdir()) / "opendpi_desktop_excluded.txt"
+        self._on_state_change: Optional[Any] = None
 
         self.log("OpenDPI Desktop v1.0.0 hazır.")
         threading.Thread(target=self._background_monitor_loop, daemon=True).start()
@@ -249,7 +252,7 @@ class OpenDpiDesktopEngine:
         return PROFILES[0]
 
     def _build_ciadpi_cmd(self, binary: Path, port: int, raw_args: str, excluded_domains: list[str]) -> list[str]:
-        cmd = [str(binary), "-i", "127.0.0.1", "-p", str(port), "-c", "2048", "-b", "32768", "-z", "1"]
+        cmd = [str(binary), "-i", "127.0.0.1", "-p", str(port), "-c", "512", "-b", "16384", "-z", "1"]
         cleaned_ex = sorted({n for d in excluded_domains if (n := normalize_domain(d))})
         if cleaned_ex:
             self._excluded_file.write_text("\n".join(cleaned_ex), encoding="utf-8")
@@ -353,6 +356,7 @@ class OpenDpiDesktopEngine:
                     self.proxy_mgr.enable("127.0.0.1", socks_port, self.log)
 
                 threading.Thread(target=self._probe_ping_once, daemon=True).start()
+                self._notify_tray()
             except Exception as e:
                 self.proc = None
                 if self.doh_server:
@@ -390,6 +394,8 @@ class OpenDpiDesktopEngine:
             self._started_by_trigger = False
             self._left_trigger_since = 0.0
             self.log("OpenDPI durduruldu.")
+            self._notify_tray()
+            trim_memory()
             return self.get_state()
 
     def refresh(self) -> dict[str, Any]:
@@ -584,6 +590,7 @@ class OpenDpiDesktopEngine:
                 with self.lock:
                     self.live_ping_ms = ms
                     self.ping_history.append(ms)
+                self._notify_tray()
                 return ms
             except Exception:
                 continue
@@ -651,7 +658,22 @@ class OpenDpiDesktopEngine:
                                 self.stop()
             except Exception:
                 pass
+            if tick % 20 == 0:
+                trim_memory()
             self._stop_event.wait(3.0)
+
+    def _notify_tray(self) -> None:
+        cb = self._on_state_change
+        if cb:
+            try:
+                cb()
+            except Exception:
+                pass
+
+    def get_tray_summary(self) -> tuple[bool, Optional[int], str]:
+        with self.lock:
+            prof = self._get_profile(self.settings["selectedProfileId"])
+            return (self.is_running(), self.live_ping_ms, prof["name"])
 
     def _probe_target(self, name: str, url: str, socks_port: Optional[int]) -> dict[str, Any]:
         """Measures true warm 1-RTT HTTP/2 latency via curl (2 sequential requests on 1 keep-alive connection)."""
@@ -895,6 +917,22 @@ class DesktopHandler(BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(data)
                 return
+        if self.path == "/manifest.json":
+            self._send_json(
+                {
+                    "name": "OpenDPI",
+                    "short_name": "OpenDPI",
+                    "start_url": "/",
+                    "display": "standalone",
+                    "background_color": "#000000",
+                    "theme_color": "#000000",
+                    "icons": [
+                        {"src": "/icon.png", "sizes": "192x192", "type": "image/png"},
+                        {"src": "/icon.png", "sizes": "512x512", "type": "image/png"},
+                    ],
+                }
+            )
+            return
         if self.path == "/api/state":
             self._send_json(ENGINE.get_state())
             return
@@ -956,13 +994,66 @@ class DesktopHandler(BaseHTTPRequestHandler):
             elif self.path == "/api/clear-dns":
                 ENGINE.dns_queries.clear()
                 self._send_json(ENGINE.get_state())
+            elif self.path == "/api/quit":
+                self._send_json({"ok": True})
+                threading.Thread(target=_request_app_quit, daemon=True).start()
             else:
                 self.send_error(HTTPStatus.NOT_FOUND)
         except Exception as e:
             self._send_json({"error": str(e)}, status=400)
 
 
+def trim_memory() -> None:
+    """Returns freed heap pages back to Linux/Windows OS to keep background RAM minimal."""
+    try:
+        gc.collect()
+        if IS_LINUX:
+            ctypes.CDLL("libc.so.6").malloc_trim(0)
+        elif IS_WINDOWS:
+            ctypes.windll.kernel32.SetProcessWorkingSetSize(-1, -1, -1)
+    except Exception:
+        pass
+
+
+def _is_instance_running(port: int) -> bool:
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=0.35):
+            return True
+    except OSError:
+        return False
+
+
+_ACTIVE_SERVER: Optional[ThreadingHTTPServer] = None
+_ACTIVE_TRAY: Any = None
+
+
+def _request_app_quit() -> None:
+    if _ACTIVE_TRAY is not None:
+        try:
+            _ACTIVE_TRAY.stop()
+        except Exception:
+            pass
+    ENGINE.shutdown()
+    if _ACTIVE_SERVER is not None:
+        try:
+            _ACTIVE_SERVER.shutdown()
+        except Exception:
+            pass
+
+
 def open_app_window(url: str) -> None:
+    profile_dir = CONFIG_DIR / "ui-profile"
+    profile_dir.mkdir(parents=True, exist_ok=True)
+    common_flags = [
+        f"--app={url}",
+        f"--user-data-dir={profile_dir}",
+        "--window-size=470,790",
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--disable-extensions",
+        "--disable-sync",
+        "--disable-background-networking",
+    ]
     browsers = [
         "google-chrome",
         "brave-browser",
@@ -982,48 +1073,97 @@ def open_app_window(url: str) -> None:
         for wp in win_paths:
             if wp.is_file():
                 subprocess.Popen(
-                    [str(wp), f"--app={url}", "--window-size=470,790"],
+                    [str(wp), *common_flags],
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
                 )
                 return
 
+    if IS_LINUX:
+        ensure_linux_desktop_entry(BASE_DIR)
+
     for b in browsers:
         exe = shutil.which(b)
         if exe:
             subprocess.Popen(
-                [exe, f"--app={url}", "--window-size=470,790", "--class=OpenDPI"],
+                [exe, *common_flags, "--class=OpenDPI", "--name=OpenDPI"],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
             return
+    import webbrowser
+
     webbrowser.open(url)
 
 
 def main() -> None:
+    global _ACTIVE_SERVER, _ACTIVE_TRAY
     headless = "--headless" in sys.argv
+    start_in_tray = "--tray" in sys.argv
+    no_tray = "--no-tray" in sys.argv or headless
     port = 18080
     for arg in sys.argv[1:]:
         if arg.startswith("--port="):
             port = int(arg.split("=", 1)[1])
 
-    server = ThreadingHTTPServer(("127.0.0.1", port), DesktopHandler)
     url = f"http://127.0.0.1:{port}"
+
+    # Single-instance check: if already running in background tray, just re-open UI!
+    if _is_instance_running(port):
+        if not headless and not start_in_tray:
+            open_app_window(url)
+        return
+
+    server = ThreadingHTTPServer(("127.0.0.1", port), DesktopHandler)
+    _ACTIVE_SERVER = server
     print(f"OpenDPI Desktop v1.0.0 running at {url}")
 
     def handle_sig(_sig: int, _frame: Any) -> None:
-        ENGINE.shutdown()
-        threading.Thread(target=server.shutdown, daemon=True).start()
+        threading.Thread(target=_request_app_quit, daemon=True).start()
 
     signal.signal(signal.SIGINT, handle_sig)
     signal.signal(signal.SIGTERM, handle_sig)
 
-    if not headless:
-        threading.Timer(0.25, lambda: open_app_window(url)).start()
+    if not no_tray:
+        try:
+            from tray_icon import TrayCallbacks, create_system_tray
+
+            def toggle_from_tray() -> None:
+                if ENGINE.is_running():
+                    ENGINE.stop()
+                else:
+                    ENGINE.start()
+
+            tray = create_system_tray(
+                ASSETS_DIR,
+                TrayCallbacks(
+                    on_open_ui=lambda: open_app_window(url),
+                    on_toggle=toggle_from_tray,
+                    on_scenario=lambda m: ENGINE.apply_scenario(m),
+                    on_quit=_request_app_quit,
+                    get_status=ENGINE.get_tray_summary,
+                ),
+            )
+            if tray is not None:
+                _ACTIVE_TRAY = tray
+                ENGINE._on_state_change = tray.notify_update
+                ENGINE.log("Sistem tepsisi (tray) aktif — pencereyi kapatsanız da arka planda çalışır.")
+        except Exception:
+            pass
+
+    trim_memory()
+
+    if not headless and not start_in_tray:
+        threading.Timer(0.2, lambda: open_app_window(url)).start()
 
     try:
         server.serve_forever()
     finally:
+        if _ACTIVE_TRAY is not None:
+            try:
+                _ACTIVE_TRAY.stop()
+            except Exception:
+                pass
         ENGINE.shutdown()
 
 
