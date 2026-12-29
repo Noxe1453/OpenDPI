@@ -19,6 +19,7 @@ import androidx.core.content.ContextCompat
 import com.opendpi.app.model.ConnectionStatus
 import com.opendpi.app.ui.MainViewModel
 import com.opendpi.app.ui.OpenDpiApp
+import com.opendpi.app.ui.QuickScenarioMode
 import com.opendpi.app.ui.theme.OpenDpiTheme
 import com.opendpi.app.vpn.OpenDpiVpnService
 import com.opendpi.app.vpn.VpnStateManager
@@ -49,9 +50,7 @@ class MainActivity : ComponentActivity() {
         )
         requestNotificationPermissionIfNeeded()
 
-        if (intent?.getBooleanExtra(EXTRA_AUTO_START, false) == true) {
-            startVpnWithPermissionCheck()
-        }
+        handleLaunchIntent(intent)
 
         setContent {
             val settings by viewModel.settings.collectAsState()
@@ -76,8 +75,24 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (intent.getBooleanExtra(EXTRA_AUTO_START, false)) {
-            startVpnWithPermissionCheck()
+        handleLaunchIntent(intent)
+    }
+
+    private fun handleLaunchIntent(launchIntent: Intent?) {
+        when (launchIntent?.action) {
+            ACTION_SHORTCUT_TOGGLE -> toggleVpn()
+            ACTION_SHORTCUT_GAMING -> {
+                viewModel.applyQuickScenario(QuickScenarioMode.GAMING)
+                val status = VpnStateManager.state.value.status
+                if (status != ConnectionStatus.CONNECTED && status != ConnectionStatus.CONNECTING) {
+                    startVpnWithPermissionCheck()
+                }
+            }
+            else -> {
+                if (launchIntent?.getBooleanExtra(EXTRA_AUTO_START, false) == true) {
+                    startVpnWithPermissionCheck()
+                }
+            }
         }
     }
 
@@ -113,5 +128,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_AUTO_START = "extra_auto_start"
+        const val ACTION_SHORTCUT_TOGGLE = "com.opendpi.app.SHORTCUT_TOGGLE"
+        const val ACTION_SHORTCUT_GAMING = "com.opendpi.app.SHORTCUT_GAMING"
     }
 }
