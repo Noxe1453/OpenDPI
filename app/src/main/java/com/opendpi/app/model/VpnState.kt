@@ -94,7 +94,7 @@ data class DnsBenchmarkResult(
 data class AppSettings(
     val selectedProfileId: String = DpiProfiles.ID_SMART_AUTO,
     val separateMobileProfile: Boolean = false,
-    val mobileProfileId: String = DpiProfiles.ID_TURK_TELEKOM,
+    val mobileProfileId: String = DpiProfiles.ID_SMART_AUTO,
     val customProfileArgs: String = "-r 1+s -o 1 -a 1",
     val dohEnabled: Boolean = true,
     val hijackAllDns: Boolean = true,

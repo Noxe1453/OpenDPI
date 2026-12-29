@@ -3,13 +3,13 @@ package com.opendpi.app.ui
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
-import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.togetherWith
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -31,9 +32,12 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.BatteryChargingFull
@@ -48,9 +52,12 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FileUpload
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PowerSettingsNew
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
@@ -66,12 +73,14 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -81,11 +90,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -127,7 +136,6 @@ import com.opendpi.app.ui.components.ConnectingOrbSweep
 import com.opendpi.app.ui.components.MotionTokens
 import com.opendpi.app.ui.components.applePressFeedback
 import com.opendpi.app.ui.theme.LocalOpenDpiPalette
-import com.opendpi.app.ui.theme.LocalReducedMotion
 import com.opendpi.app.ui.theme.skinPreviewColor
 import com.opendpi.app.vpn.VpnRuntimeState
 import kotlinx.coroutines.delay
@@ -136,6 +144,7 @@ import java.util.Locale
 
 private data class NavTab(val label: String, val icon: ImageVector)
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OpenDpiApp(
     viewModel: MainViewModel,
@@ -160,7 +169,6 @@ fun OpenDpiApp(
     val statusBanner by viewModel.statusBanner.collectAsState()
 
     val palette = LocalOpenDpiPalette.current
-    val reducedMotion = LocalReducedMotion.current
 
     if (!settingsLoaded) {
         Box(modifier = Modifier.fillMaxSize().background(palette.bgCanvas))
@@ -192,6 +200,7 @@ fun OpenDpiApp(
     }
 
     val strings = remember(settings.appLanguage) { StringsProvider.forLanguage(settings.appLanguage) }
+    val isTr = settings.appLanguage == AppLanguage.TR
     val snackbarHostState = remember { SnackbarHostState() }
     val uiScope = rememberCoroutineScope()
 
@@ -203,7 +212,6 @@ fun OpenDpiApp(
         }
     }
 
-    var selectedTab by remember { mutableIntStateOf(0) }
     val tabs = remember(strings) {
         listOf(
             NavTab(strings.tabHome, Icons.Rounded.Shield),
@@ -213,31 +221,60 @@ fun OpenDpiApp(
         )
     }
 
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { tabs.size })
+
+    // Quick-action bottom sheets reachable with one thumb from Home
+    var showProfileSheet by remember { mutableStateOf(false) }
+    var showDnsSheet by remember { mutableStateOf(false) }
+
+    if (showProfileSheet) {
+        QuickProfileBottomSheet(
+            isTr = isTr,
+            selectedProfileId = settings.selectedProfileId,
+            onSelect = { id ->
+                viewModel.selectProfile(id)
+                showProfileSheet = false
+            },
+            onOpenAllProfiles = {
+                showProfileSheet = false
+                uiScope.launch { pagerState.animateScrollToPage(1) }
+            },
+            onDismiss = { showProfileSheet = false }
+        )
+    }
+
+    if (showDnsSheet) {
+        QuickDnsBottomSheet(
+            isTr = isTr,
+            strings = strings,
+            settings = settings,
+            dnsBenchmarks = dnsBenchmarks,
+            isBenchmarkingDns = isBenchmarkingDns,
+            onDohToggle = viewModel::setDohEnabled,
+            onSelectProvider = { id ->
+                viewModel.selectDnsProvider(id)
+                showDnsSheet = false
+            },
+            onRunDnsBenchmark = viewModel::runDnsBenchmark,
+            onDismiss = { showDnsSheet = false }
+        )
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(palette.bgCanvas)
             .statusBarsPadding()
     ) {
-        AnimatedContent(
-            targetState = selectedTab,
-            transitionSpec = {
-                val enter = if (reducedMotion) {
-                    fadeIn(MotionTokens.stateTween())
-                } else {
-                    fadeIn(MotionTokens.transitionTween()) + scaleIn(
-                        initialScale = 0.985f,
-                        animationSpec = MotionTokens.transitionTween()
-                    )
-                }
-                enter togetherWith fadeOut(MotionTokens.stateTween())
-            },
-            modifier = Modifier.fillMaxSize(),
-            label = "tabTransition"
-        ) { tabIndex ->
-            when (tabIndex) {
+        HorizontalPager(
+            state = pagerState,
+            beyondViewportPageCount = 1,
+            modifier = Modifier.fillMaxSize()
+        ) { page ->
+            when (page) {
                 0 -> ConnectScreen(
                     strings = strings,
+                    isTr = isTr,
                     vpnState = vpnState,
                     settings = settings,
                     isTesting = isTesting,
@@ -246,9 +283,12 @@ fun OpenDpiApp(
                     beforeAfterResults = beforeAfterResults,
                     isRunningComparison = isRunningComparison,
                     onToggleVpn = onToggleVpn,
-                    onOpenProfiles = { selectedTab = 1 },
+                    onQuickPickProfile = { showProfileSheet = true },
+                    onQuickPickDns = { showDnsSheet = true },
+                    onQuickDohToggle = viewModel::setDohEnabled,
+                    onQuickAdBlockToggle = viewModel::setAdBlockEnabled,
                     onStartAutoTest = {
-                        selectedTab = 1
+                        uiScope.launch { pagerState.animateScrollToPage(1) }
                         viewModel.runProfileAutoTest()
                     },
                     onRunLiveAccessTest = viewModel::runLiveAccessTest,
@@ -298,28 +338,37 @@ fun OpenDpiApp(
                     onReopenOnboarding = { viewModel.setOnboardingCompleted(false) },
                     onExportConfig = {
                         val json = viewModel.exportConfigJson()
-                        uiScope.launch { snackbarHostState.showSnackbar("JSON panoya kopyalandı.") }
+                        uiScope.launch {
+                            snackbarHostState.showSnackbar(
+                                if (isTr) "JSON panoya kopyalandı." else "JSON copied to clipboard."
+                            )
+                        }
                         json
                     },
                     onImportConfig = viewModel::importConfigJson
                 )
                 else -> LogsScreen(
                     strings = strings,
+                    isTr = isTr,
                     logs = logs,
                     onClear = viewModel::clearLogs,
                     onCopied = {
-                        uiScope.launch { snackbarHostState.showSnackbar("Log panoya kopyalandı.") }
+                        uiScope.launch {
+                            snackbarHostState.showSnackbar(
+                                if (isTr) "Log panoya kopyalandı." else "Logs copied to clipboard."
+                            )
+                        }
                     }
                 )
             }
         }
 
-        // Scroll-edge fade mask instead of a hard bottom bar divider (Apple §12)
+        // Scroll-edge fade mask instead of a hard bottom bar divider
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .height(104.dp)
+                .height(100.dp)
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
@@ -341,13 +390,224 @@ fun OpenDpiApp(
 
         FloatingAppleTabBar(
             tabs = tabs,
-            selectedIndex = selectedTab,
-            onSelect = { selectedTab = it },
+            selectedIndex = pagerState.currentPage,
+            onSelect = { idx ->
+                uiScope.launch { pagerState.animateScrollToPage(idx) }
+            },
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
                 .padding(horizontal = 18.dp, vertical = 12.dp)
         )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun QuickProfileBottomSheet(
+    isTr: Boolean,
+    selectedProfileId: String,
+    onSelect: (String) -> Unit,
+    onOpenAllProfiles: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val palette = LocalOpenDpiPalette.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = if (palette.isDark) Color(0xFF0A0A0C) else palette.bgSurface,
+        contentColor = palette.textPrimary
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = if (isTr) "Hızlı Profil Seçimi" else "Quick Profile Switch",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = palette.textPrimary
+                )
+                TextButton(onClick = onOpenAllProfiles) {
+                    Text(if (isTr) "Test / Detay" else "Test / More", color = palette.accentText)
+                }
+            }
+
+            DpiProfiles.presets.forEachIndexed { idx, profile ->
+                val chosen = profile.id == selectedProfileId
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .applePressFeedback(
+                            pressedScale = 0.985f,
+                            hapticOnPress = true,
+                            onClick = { onSelect(profile.id) }
+                        ),
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (chosen) palette.accentContainer else Color.Transparent,
+                    border = BorderStroke(
+                        0.75.dp,
+                        if (chosen) palette.accentSolid.copy(alpha = 0.5f) else palette.borderHairline
+                    )
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = profile.name,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = palette.textPrimary
+                            )
+                            Text(
+                                text = profile.subtitle,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = palette.textSecondary,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (chosen) {
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Icon(
+                                Icons.Rounded.CheckCircle,
+                                contentDescription = null,
+                                tint = palette.accentText,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+                if (idx < DpiProfiles.presets.lastIndex) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun QuickDnsBottomSheet(
+    isTr: Boolean,
+    strings: AppStrings,
+    settings: AppSettings,
+    dnsBenchmarks: List<DnsBenchmarkResult>,
+    isBenchmarkingDns: Boolean,
+    onDohToggle: (Boolean) -> Unit,
+    onSelectProvider: (String) -> Unit,
+    onRunDnsBenchmark: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val palette = LocalOpenDpiPalette.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val latencyByProvider = remember(dnsBenchmarks) { dnsBenchmarks.associateBy { it.providerId } }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = if (palette.isDark) Color(0xFF0A0A0C) else palette.bgSurface,
+        contentColor = palette.textPrimary
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = strings.dnsSectionTitle,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = palette.textPrimary
+                )
+                OutlinedButton(
+                    onClick = onRunDnsBenchmark,
+                    enabled = !isBenchmarkingDns,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    if (isBenchmarkingDns) {
+                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = palette.accentSolid)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(strings.measuringText, fontSize = 12.sp)
+                    } else {
+                        Icon(Icons.Rounded.Speed, contentDescription = null, modifier = Modifier.size(14.dp), tint = palette.accentText)
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(if (isTr) "Hız Ölç" else "Benchmark", fontSize = 12.sp)
+                    }
+                }
+            }
+
+            SettingSwitchRow(
+                title = strings.dohToggleTitle,
+                subtitle = strings.dohToggleDesc,
+                checked = settings.dohEnabled,
+                onCheckedChange = onDohToggle
+            )
+
+            HorizontalDivider(color = palette.borderHairline)
+
+            DnsProviders.all.forEach { provider ->
+                val chosen = settings.dnsProviderId == provider.id
+                val bench = latencyByProvider[provider.id]
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .applePressFeedback(
+                            pressedScale = 0.985f,
+                            hapticOnPress = true,
+                            onClick = { onSelectProvider(provider.id) }
+                        ),
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (chosen) palette.accentContainer else Color.Transparent,
+                    border = BorderStroke(
+                        0.75.dp,
+                        if (chosen) palette.accentSolid.copy(alpha = 0.5f) else palette.borderHairline
+                    )
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(provider.name, color = palette.textPrimary, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                            Text(provider.subtitle, color = palette.textSecondary, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        if (bench != null) {
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = if (bench.reachable) "${bench.latencyMs} ms" else "Err",
+                                color = if (bench.reachable) palette.statusSuccess else palette.statusError,
+                                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        if (chosen) {
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = palette.accentText, modifier = Modifier.size(19.dp))
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -423,6 +683,7 @@ private fun FloatingAppleTabBar(
 @Composable
 private fun ConnectScreen(
     strings: AppStrings,
+    isTr: Boolean,
     vpnState: VpnRuntimeState,
     settings: AppSettings,
     isTesting: Boolean,
@@ -431,7 +692,10 @@ private fun ConnectScreen(
     beforeAfterResults: List<BeforeAfterTargetResult>,
     isRunningComparison: Boolean,
     onToggleVpn: () -> Unit,
-    onOpenProfiles: () -> Unit,
+    onQuickPickProfile: () -> Unit,
+    onQuickPickDns: () -> Unit,
+    onQuickDohToggle: (Boolean) -> Unit,
+    onQuickAdBlockToggle: (Boolean) -> Unit,
     onStartAutoTest: () -> Unit,
     onRunLiveAccessTest: (String) -> Unit,
     onRunBeforeAfter: () -> Unit
@@ -444,7 +708,14 @@ private fun ConnectScreen(
 
     var customSite by remember { mutableStateOf("") }
     var compareMode by remember { mutableStateOf(false) }
+    var diagnosticsExpanded by remember { mutableStateOf(false) }
     var elapsedSeconds by remember { mutableLongStateOf(0L) }
+
+    LaunchedEffect(diagnosticResults.isNotEmpty(), beforeAfterResults.isNotEmpty()) {
+        if (diagnosticResults.isNotEmpty() || beforeAfterResults.isNotEmpty()) {
+            diagnosticsExpanded = true
+        }
+    }
 
     LaunchedEffect(vpnState.connectedSinceMs, isConnected) {
         if (isConnected && vpnState.connectedSinceMs != null) {
@@ -462,6 +733,8 @@ private fun ConnectScreen(
         if (isConnected && vpnState.activeProfileId.isNotBlank()) vpnState.activeProfileId
         else settings.selectedProfileId
     )
+    val effectiveArgs = if (activeProfile.isCustom) settings.customProfileArgs else activeProfile.args
+    val directUdpActive = isConnected && !DpiProfiles.tokenizeArgs(effectiveArgs).any { it == "-a" || it == "--udp-fake" }
     val activeDns = DnsProviders.findById(settings.dnsProviderId)
 
     val ringColor by animateColorAsState(
@@ -489,9 +762,9 @@ private fun ConnectScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 112.dp),
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 108.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(18.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         // Header
         item {
@@ -503,7 +776,7 @@ private fun ConnectScreen(
                 Column {
                     Text(
                         text = "OpenDPI",
-                        style = MaterialTheme.typography.displaySmall,
+                        style = MaterialTheme.typography.headlineLarge,
                         color = palette.textPrimary
                     )
                     Text(
@@ -513,7 +786,7 @@ private fun ConnectScreen(
                     )
                 }
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (isConnected) {
@@ -526,16 +799,14 @@ private fun ConnectScreen(
 
         // Single Authored Hero Piece: Precision AMOLED Power Orb
         item {
-            Spacer(modifier = Modifier.height(6.dp))
             Box(
                 contentAlignment = Alignment.Center,
-                modifier = Modifier.size(220.dp)
+                modifier = Modifier.size(200.dp)
             ) {
-                // Static GPU-only aura when connected (zero continuous frame cost when idle!)
                 if (auraAlpha > 0.01f) {
                     Box(
                         modifier = Modifier
-                            .size(220.dp)
+                            .size(200.dp)
                             .graphicsLayer { alpha = auraAlpha }
                             .clip(CircleShape)
                             .background(
@@ -550,17 +821,16 @@ private fun ConnectScreen(
                     )
                 }
 
-                // GPU-cached orbital sweep ONLY while connecting/stopping
                 if (isBusy) {
                     ConnectingOrbSweep(
-                        size = 186.dp,
+                        size = 176.dp,
                         accentColor = ringColor
                     )
                 }
 
                 Surface(
                     modifier = Modifier
-                        .size(168.dp)
+                        .size(160.dp)
                         .applePressFeedback(
                             pressedScale = 0.93f,
                             enabled = !isTesting,
@@ -586,9 +856,9 @@ private fun ConnectScreen(
                                 isBusy -> palette.statusWarning
                                 else -> palette.textPrimary
                             },
-                            modifier = Modifier.size(52.dp)
+                            modifier = Modifier.size(48.dp)
                         )
-                        Spacer(modifier = Modifier.height(8.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = when (vpnState.status) {
                                 ConnectionStatus.CONNECTED -> strings.btnStop
@@ -606,56 +876,90 @@ private fun ConnectScreen(
             }
         }
 
-        // Status & tabular duration readout
+        // Compact Status + Direct UDP Badge + Tabular Duration
         item {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                if (isConnected) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (isConnected) {
+                        Text(
+                            text = formatDuration(elapsedSeconds),
+                            style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                            color = palette.accentText
+                        )
+                    }
                     Text(
-                        text = formatDuration(elapsedSeconds),
-                        style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
-                        color = palette.accentText
+                        text = when (vpnState.status) {
+                            ConnectionStatus.CONNECTED -> strings.stateConnectedPrefix
+                            ConnectionStatus.CONNECTING -> strings.stateConnecting
+                            ConnectionStatus.STOPPING -> strings.stateStopping
+                            ConnectionStatus.ERROR -> strings.stateError
+                            ConnectionStatus.DISCONNECTED -> strings.stateDisconnected
+                        },
+                        style = MaterialTheme.typography.titleMedium,
+                        color = palette.textPrimary
                     )
                 }
-                Text(
-                    text = when (vpnState.status) {
-                        ConnectionStatus.CONNECTED -> strings.stateConnectedPrefix
-                        ConnectionStatus.CONNECTING -> strings.stateConnecting
-                        ConnectionStatus.STOPPING -> strings.stateStopping
-                        ConnectionStatus.ERROR -> strings.stateError
-                        ConnectionStatus.DISCONNECTED -> strings.stateDisconnected
-                    },
-                    style = MaterialTheme.typography.titleMedium,
-                    color = palette.textPrimary
-                )
-                Text(
-                    text = strings.zeroServerNote,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = palette.textSecondary
-                )
-                if (isConnected && settings.adBlockEnabled && settings.dohEnabled) {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Surface(
-                        color = palette.accentContainer,
-                        shape = RoundedCornerShape(50),
-                        border = BorderStroke(0.75.dp, palette.accentSolid.copy(alpha = 0.4f))
+
+                if (directUdpActive || (isConnected && settings.adBlockEnabled && settings.dohEnabled)) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(Icons.Rounded.Block, contentDescription = null, tint = palette.accentText, modifier = Modifier.size(14.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "${vpnState.blockedAdsCount} ${strings.adsBlockedSuffix}",
-                                color = palette.accentText,
-                                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                                fontWeight = FontWeight.SemiBold
-                            )
+                        if (directUdpActive) {
+                            Surface(
+                                color = palette.accentContainer,
+                                shape = RoundedCornerShape(50),
+                                border = BorderStroke(0.75.dp, palette.accentSolid.copy(alpha = 0.4f))
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Rounded.Bolt, contentDescription = null, tint = palette.accentText, modifier = Modifier.size(13.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = "Direct UDP • 0-Hop",
+                                        color = palette.accentText,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
+                        if (isConnected && settings.adBlockEnabled && settings.dohEnabled) {
+                            Surface(
+                                color = palette.bgSurface,
+                                shape = RoundedCornerShape(50),
+                                border = BorderStroke(0.75.dp, palette.borderHairline)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Rounded.Block, contentDescription = null, tint = palette.accentText, modifier = Modifier.size(13.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = "${vpnState.blockedAdsCount} ${if (isTr) "reklam" else "ads"}",
+                                        color = palette.textPrimary,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
                         }
                     }
+                } else {
+                    Text(
+                        text = strings.zeroServerNote,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.textSecondary
+                    )
                 }
             }
         }
@@ -684,7 +988,7 @@ private fun ConnectScreen(
             }
         }
 
-        // Live Traffic Telemetry (tabular numerals)
+        // Live Traffic Telemetry (compact & scannable)
         item {
             AmoledSection {
                 Row(
@@ -702,7 +1006,7 @@ private fun ConnectScreen(
                     Box(
                         modifier = Modifier
                             .width(0.75.dp)
-                            .height(48.dp)
+                            .height(42.dp)
                             .background(palette.borderHairline)
                     )
                     TrafficColumn(
@@ -716,17 +1020,19 @@ private fun ConnectScreen(
             }
         }
 
-        // Active Profile & DNS
+        // Ergonomic One-Thumb Control Hub: Direct Bottom-Sheet Switchers for Profile & DNS + Quick Toggles
         item {
-            AmoledSection(
-                modifier = Modifier.applePressFeedback(
-                    pressedScale = 0.985f,
-                    hapticOnPress = true,
-                    onClick = onOpenProfiles
-                )
-            ) {
+            AmoledSection {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .applePressFeedback(
+                            pressedScale = 0.985f,
+                            hapticOnPress = true,
+                            onClick = onQuickPickProfile
+                        )
+                        .padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
@@ -745,13 +1051,29 @@ private fun ConnectScreen(
                             style = MaterialTheme.typography.labelMedium,
                             color = palette.textSecondary
                         )
-                        Text(activeProfile.name, style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
+                        Text(
+                            text = activeProfile.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = palette.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                     Icon(Icons.Rounded.ChevronRight, contentDescription = strings.change, tint = palette.textTertiary)
                 }
-                HorizontalDivider(color = palette.borderHairline, modifier = Modifier.padding(vertical = 12.dp))
+
+                HorizontalDivider(color = palette.borderHairline, modifier = Modifier.padding(vertical = 10.dp))
+
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .applePressFeedback(
+                            pressedScale = 0.985f,
+                            hapticOnPress = true,
+                            onClick = onQuickPickDns
+                        )
+                        .padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
@@ -764,12 +1086,12 @@ private fun ConnectScreen(
                         Icon(Icons.Rounded.Dns, contentDescription = null, tint = palette.statusInfo, modifier = Modifier.size(18.dp))
                     }
                     Spacer(modifier = Modifier.width(12.dp))
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(strings.dnsProtection, style = MaterialTheme.typography.labelMedium, color = palette.textSecondary)
                         Text(
                             text = if (settings.dohEnabled) {
-                                if (activeDns.isCustom) "DoH • ${settings.customDohUrl.ifBlank { "8.8.8.8" }}"
-                                else "${activeDns.name} • DoH"
+                                if (activeDns.isCustom) "DoH • ${settings.customDohUrl.ifBlank { "1.1.1.1" }}"
+                                else "${activeDns.name.substringBefore(" •")} • DoH"
                             } else {
                                 "${activeDns.fallbackPlainIp} (Standart UDP)"
                             },
@@ -779,217 +1101,338 @@ private fun ConnectScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                    Icon(Icons.Rounded.ChevronRight, contentDescription = strings.change, tint = palette.textTertiary)
+                }
+
+                HorizontalDivider(color = palette.borderHairline, modifier = Modifier.padding(vertical = 10.dp))
+
+                // One-tap quick toggle pills
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    QuickTogglePill(
+                        label = if (isTr) "Şifreli DNS (DoH)" else "Encrypted DoH",
+                        active = settings.dohEnabled,
+                        icon = Icons.Rounded.Dns,
+                        onClick = { onQuickDohToggle(!settings.dohEnabled) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    QuickTogglePill(
+                        label = if (isTr) "Reklam Engelle" else "AdBlocker",
+                        active = settings.adBlockEnabled,
+                        icon = Icons.Rounded.Block,
+                        onClick = { onQuickAdBlockToggle(!settings.adBlockEnabled) },
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
         }
 
-        // Diagnostics Section (flat inset rows — zero nested cards)
+        // Collapsible Diagnostics Card (keeps Home clean and thumb-reachable!)
         item {
-            AmoledSection(title = strings.diagnosticsTitle) {
+            val chevronAngle by animateFloatAsState(
+                targetValue = if (diagnosticsExpanded) 180f else 0f,
+                animationSpec = MotionTokens.stateTween(),
+                label = "diagChevron"
+            )
+            AmoledSection {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(palette.bgControl)
-                        .padding(3.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .applePressFeedback(
+                            pressedScale = 0.985f,
+                            hapticOnPress = true,
+                            onClick = { diagnosticsExpanded = !diagnosticsExpanded }
+                        )
+                        .padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    AppleSegmentButton(
-                        label = strings.diagnosticsLiveMode,
-                        selected = !compareMode,
-                        onClick = { compareMode = false },
-                        modifier = Modifier.weight(1f)
-                    )
-                    AppleSegmentButton(
-                        label = strings.diagnosticsCompareMode,
-                        selected = compareMode,
-                        onClick = { compareMode = true },
-                        modifier = Modifier.weight(1f)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Speed, contentDescription = null, tint = palette.accentText, modifier = Modifier.size(19.dp))
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column {
+                            Text(strings.diagnosticsTitle, style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
+                            Text(
+                                text = if (isTr) "Discord, Roblox, YouTube anlık ping ölç" else "Measure live Discord & Roblox ping",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = palette.textSecondary
+                            )
+                        }
+                    }
+                    Icon(
+                        imageVector = Icons.Rounded.ExpandMore,
+                        contentDescription = null,
+                        tint = palette.textSecondary,
+                        modifier = Modifier.graphicsLayer { rotationZ = chevronAngle }
                     )
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
-
-                if (!compareMode) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        OutlinedTextField(
-                            value = customSite,
-                            onValueChange = { customSite = it },
-                            placeholder = { Text(strings.customSitePlaceholder, fontSize = 13.sp) },
-                            singleLine = true,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f)
-                        )
-                        Button(
-                            onClick = { onRunLiveAccessTest(customSite) },
-                            enabled = !isRunningDiagnostics,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = palette.accentSolid,
-                                contentColor = palette.accentOnSolid
-                            ),
-                            shape = RoundedCornerShape(12.dp),
-                            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 15.dp),
-                            modifier = Modifier.applePressFeedback(pressedScale = 0.96f)
-                        ) {
-                            if (isRunningDiagnostics) {
-                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = palette.accentOnSolid)
-                            } else {
-                                Text(strings.testNow, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-
-                    if (diagnosticResults.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(12.dp))
-                        diagnosticResults.forEachIndexed { idx, res ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 9.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    when {
-                                        res.isTesting -> CircularProgressIndicator(
-                                            modifier = Modifier.size(16.dp),
-                                            strokeWidth = 2.dp,
-                                            color = palette.accentSolid
-                                        )
-                                        res.reachable -> Icon(
-                                            Icons.Rounded.CheckCircle,
-                                            contentDescription = null,
-                                            tint = palette.statusSuccess,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        else -> Icon(
-                                            Icons.Rounded.ErrorOutline,
-                                            contentDescription = null,
-                                            tint = palette.statusError,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Text(res.name, color = palette.textPrimary, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                                }
-                                Text(
-                                    text = when {
-                                        res.isTesting -> strings.measuringText
-                                        res.reachable -> "${res.latencyMs} ms"
-                                        else -> strings.blockedText
-                                    },
-                                    color = when {
-                                        res.isTesting -> palette.textSecondary
-                                        res.reachable -> palette.statusSuccess
-                                        else -> palette.statusError
-                                    },
-                                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                            if (idx < diagnosticResults.lastIndex) {
-                                HorizontalDivider(color = palette.borderHairline)
-                            }
-                        }
-                    }
-                } else {
-                    Button(
-                        onClick = onRunBeforeAfter,
-                        enabled = !isRunningComparison,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = palette.accentSolid,
-                            contentColor = palette.accentOnSolid
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .applePressFeedback(pressedScale = 0.97f),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        if (isRunningComparison) {
-                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = palette.accentOnSolid)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(strings.measuringText, fontWeight = FontWeight.Bold)
-                        } else {
-                            Text(strings.compareBeforeAfter, fontWeight = FontWeight.Bold)
-                        }
-                    }
-
-                    if (beforeAfterResults.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(12.dp))
+                AnimatedVisibility(
+                    visible = diagnosticsExpanded,
+                    enter = fadeIn(MotionTokens.stateTween()) + expandVertically(MotionTokens.transitionTween()),
+                    exit = fadeOut(MotionTokens.stateTween()) + shrinkVertically(MotionTokens.transitionTween())
+                ) {
+                    Column(modifier = Modifier.padding(top = 12.dp)) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(bottom = 6.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(palette.bgControl)
+                                .padding(3.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Text("Hedef", color = palette.textTertiary, style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1.2f))
-                            Text(strings.directHeader.uppercase(), color = palette.textTertiary, style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
-                            Text(strings.openDpiHeader.uppercase(), color = palette.accentText, style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
+                            AppleSegmentButton(
+                                label = strings.diagnosticsLiveMode,
+                                selected = !compareMode,
+                                onClick = { compareMode = false },
+                                modifier = Modifier.weight(1f)
+                            )
+                            AppleSegmentButton(
+                                label = strings.diagnosticsCompareMode,
+                                selected = compareMode,
+                                onClick = { compareMode = true },
+                                modifier = Modifier.weight(1f)
+                            )
                         }
-                        HorizontalDivider(color = palette.borderHairline)
-                        beforeAfterResults.forEachIndexed { idx, res ->
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        if (!compareMode) {
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 9.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(res.name, color = palette.textPrimary, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1.2f))
-                                Text(
-                                    text = when {
-                                        res.isTesting -> "..."
-                                        res.directReachable -> "${res.directLatencyMs} ms"
-                                        else -> strings.blockedText
-                                    },
-                                    color = if (res.directReachable) palette.textSecondary else palette.statusError,
-                                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                OutlinedTextField(
+                                    value = customSite,
+                                    onValueChange = { customSite = it },
+                                    placeholder = { Text(strings.customSitePlaceholder, fontSize = 13.sp) },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier.weight(1f)
                                 )
-                                Text(
-                                    text = when {
-                                        res.isTesting -> "..."
-                                        res.bypassReachable -> "${res.bypassLatencyMs} ms"
-                                        else -> strings.blockedText
-                                    },
-                                    color = if (res.bypassReachable) palette.statusSuccess else palette.statusError,
-                                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.weight(1f)
-                                )
+                                Button(
+                                    onClick = { onRunLiveAccessTest(customSite) },
+                                    enabled = !isRunningDiagnostics,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = palette.accentSolid,
+                                        contentColor = palette.accentOnSolid
+                                    ),
+                                    shape = RoundedCornerShape(12.dp),
+                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 15.dp),
+                                    modifier = Modifier.applePressFeedback(pressedScale = 0.96f)
+                                ) {
+                                    if (isRunningDiagnostics) {
+                                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = palette.accentOnSolid)
+                                    } else {
+                                        Text(strings.testNow, fontWeight = FontWeight.Bold)
+                                    }
+                                }
                             }
-                            if (idx < beforeAfterResults.lastIndex) {
+
+                            if (diagnosticResults.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(12.dp))
+                                diagnosticResults.forEachIndexed { idx, res ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            when {
+                                                res.isTesting -> CircularProgressIndicator(
+                                                    modifier = Modifier.size(16.dp),
+                                                    strokeWidth = 2.dp,
+                                                    color = palette.accentSolid
+                                                )
+                                                res.reachable -> Icon(
+                                                    Icons.Rounded.CheckCircle,
+                                                    contentDescription = null,
+                                                    tint = palette.statusSuccess,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                                else -> Icon(
+                                                    Icons.Rounded.ErrorOutline,
+                                                    contentDescription = null,
+                                                    tint = palette.statusError,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.width(10.dp))
+                                            Text(res.name, color = palette.textPrimary, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                        }
+                                        Text(
+                                            text = when {
+                                                res.isTesting -> strings.measuringText
+                                                res.reachable -> "${res.latencyMs} ms"
+                                                else -> strings.blockedText
+                                            },
+                                            color = when {
+                                                res.isTesting -> palette.textSecondary
+                                                res.reachable -> palette.statusSuccess
+                                                else -> palette.statusError
+                                            },
+                                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                    if (idx < diagnosticResults.lastIndex) {
+                                        HorizontalDivider(color = palette.borderHairline)
+                                    }
+                                }
+                            }
+                        } else {
+                            Button(
+                                onClick = onRunBeforeAfter,
+                                enabled = !isRunningComparison,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = palette.accentSolid,
+                                    contentColor = palette.accentOnSolid
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(46.dp)
+                                    .applePressFeedback(pressedScale = 0.97f),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                if (isRunningComparison) {
+                                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = palette.accentOnSolid)
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(strings.measuringText, fontWeight = FontWeight.Bold)
+                                } else {
+                                    Text(strings.compareBeforeAfter, fontWeight = FontWeight.Bold)
+                                }
+                            }
+
+                            if (beforeAfterResults.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(12.dp))
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(bottom = 6.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(if (isTr) "Hedef" else "Target", color = palette.textTertiary, style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1.2f))
+                                    Text(strings.directHeader.uppercase(), color = palette.textTertiary, style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
+                                    Text(strings.openDpiHeader.uppercase(), color = palette.accentText, style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
+                                }
                                 HorizontalDivider(color = palette.borderHairline)
+                                beforeAfterResults.forEachIndexed { idx, res ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(res.name, color = palette.textPrimary, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1.2f))
+                                        Text(
+                                            text = when {
+                                                res.isTesting -> "..."
+                                                res.directReachable -> "${res.directLatencyMs} ms"
+                                                else -> strings.blockedText
+                                            },
+                                            color = if (res.directReachable) palette.textSecondary else palette.statusError,
+                                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Text(
+                                            text = when {
+                                                res.isTesting -> "..."
+                                                res.bypassReachable -> "${res.bypassLatencyMs} ms"
+                                                else -> strings.blockedText
+                                            },
+                                            color = if (res.bypassReachable) palette.statusSuccess else palette.statusError,
+                                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    if (idx < beforeAfterResults.lastIndex) {
+                                        HorizontalDivider(color = palette.borderHairline)
+                                    }
+                                }
                             }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+                        OutlinedButton(
+                            onClick = onStartAutoTest,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(44.dp)
+                                .applePressFeedback(pressedScale = 0.97f, hapticOnPress = true),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(0.75.dp, palette.borderStrong)
+                        ) {
+                            Icon(Icons.Rounded.Tune, contentDescription = null, tint = palette.accentText, modifier = Modifier.size(17.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = strings.findBestProfileBtn,
+                                color = palette.textPrimary,
+                                style = MaterialTheme.typography.labelLarge
+                            )
                         }
                     }
                 }
             }
         }
+    }
+}
 
-        // Secondary neutral action (better-colors: keep peers neutral while one CTA holds primary fill)
-        item {
-            OutlinedButton(
-                onClick = onStartAutoTest,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(50.dp)
-                    .applePressFeedback(pressedScale = 0.97f, hapticOnPress = true),
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(0.75.dp, palette.borderStrong)
-            ) {
-                Icon(Icons.Rounded.Speed, contentDescription = null, tint = palette.accentText, modifier = Modifier.size(19.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = strings.findBestProfileBtn,
-                    color = palette.textPrimary,
-                    style = MaterialTheme.typography.titleMedium
-                )
-            }
+@Composable
+private fun QuickTogglePill(
+    label: String,
+    active: Boolean,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalOpenDpiPalette.current
+    val bg by animateColorAsState(
+        targetValue = if (active) palette.accentContainer else palette.bgControl,
+        animationSpec = MotionTokens.stateTween(),
+        label = "quickToggleBg"
+    )
+    val border by animateColorAsState(
+        targetValue = if (active) palette.accentSolid.copy(alpha = 0.55f) else palette.borderHairline,
+        animationSpec = MotionTokens.stateTween(),
+        label = "quickToggleBorder"
+    )
+    Surface(
+        modifier = modifier.applePressFeedback(
+            pressedScale = 0.96f,
+            hapticOnPress = true,
+            onClick = onClick
+        ),
+        shape = RoundedCornerShape(12.dp),
+        color = bg,
+        border = BorderStroke(0.75.dp, border)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (active) palette.accentText else palette.textSecondary,
+                modifier = Modifier.size(15.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = label,
+                color = if (active) palette.accentText else palette.textSecondary,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -1040,10 +1483,10 @@ private fun NetworkBadge(kind: NetworkKind) {
         border = BorderStroke(0.75.dp, palette.borderHairline)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(icon, contentDescription = null, tint = palette.statusInfo, modifier = Modifier.size(14.dp))
+            Icon(icon, contentDescription = null, tint = palette.statusInfo, modifier = Modifier.size(13.dp))
             Spacer(modifier = Modifier.width(4.dp))
             Text(kind.label, color = palette.textPrimary, style = MaterialTheme.typography.labelSmall)
         }
@@ -1070,7 +1513,7 @@ private fun StatusChip(status: ConnectionStatus, strings: AppStrings) {
             color = fg,
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
         )
     }
 }
@@ -1086,11 +1529,11 @@ private fun TrafficColumn(
     val palette = LocalOpenDpiPalette.current
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(15.dp))
+            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(14.dp))
             Spacer(modifier = Modifier.width(4.dp))
-            Text(label, style = MaterialTheme.typography.labelMedium, color = palette.textSecondary)
+            Text(label, style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
         }
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(3.dp))
         Text(
             text = speedText,
             style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
@@ -1098,7 +1541,7 @@ private fun TrafficColumn(
         )
         Text(
             text = totalText,
-            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
             color = palette.textTertiary
         )
     }
@@ -1128,8 +1571,8 @@ private fun ProfilesScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 112.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 108.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1138,7 +1581,7 @@ private fun ProfilesScreen(
             }
         }
 
-        // Auto-tester (the ONE filled primary CTA on Profiles screen)
+        // Auto-tester
         item {
             AmoledSection(title = strings.autoTestTitle) {
                 Text(strings.autoTestDesc, style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary)
@@ -1258,9 +1701,9 @@ private fun ProfilesScreen(
             }
         }
 
-        // Grouped ISP & DPI presets
+        // Curated 5-profile list (no redundant bloat)
         item {
-            AmoledSection(title = "ISP & DPI") {
+            AmoledSection(title = "DPI") {
                 DpiProfiles.presets.forEachIndexed { index, profile ->
                     val selected = activeSelectionId == profile.id
                     val onPick = {
@@ -1326,7 +1769,7 @@ private fun ProfilesScreen(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun SettingsScreen(
     strings: AppStrings,
@@ -1367,6 +1810,10 @@ private fun SettingsScreen(
     val clipboard = LocalClipboardManager.current
     val isTr = settings.appLanguage == AppLanguage.TR
 
+    // Accordion section state — keeps Settings compact & scannable on 1 screen
+    var expandedSection by remember { mutableStateOf<String?>(null) }
+    var showAppPickerSheet by remember { mutableStateOf(false) }
+
     var searchQuery by remember { mutableStateOf("") }
     var showSystemApps by remember { mutableStateOf(false) }
     var customDohDraft by remember(settings.customDohUrl) { mutableStateOf(settings.customDohUrl) }
@@ -1379,8 +1826,8 @@ private fun SettingsScreen(
         onRefreshBattery()
     }
 
-    LaunchedEffect(settings.splitTunnelMode) {
-        if (settings.splitTunnelMode != SplitTunnelMode.ALL_APPS) {
+    LaunchedEffect(showAppPickerSheet) {
+        if (showAppPickerSheet) {
             onLoadApps()
         }
     }
@@ -1399,10 +1846,120 @@ private fun SettingsScreen(
             )
     }
 
+    if (showAppPickerSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showAppPickerSheet = false },
+            sheetState = sheetState,
+            containerColor = if (palette.isDark) Color(0xFF0A0A0C) else palette.bgSurface,
+            contentColor = palette.textPrimary
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight(0.84f)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 18.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = if (isTr) "Uygulama Seç (${settings.selectedPackages.size})" else "Select Apps (${settings.selectedPackages.size})",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = palette.textPrimary
+                    )
+                    TextButton(onClick = { showAppPickerSheet = false }) {
+                        Text(if (isTr) "Tamam" else "Done", color = palette.accentText, fontWeight = FontWeight.Bold)
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = { Text(strings.searchAppsPlaceholder) },
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = showSystemApps,
+                        onClick = { showSystemApps = !showSystemApps },
+                        label = { Text(strings.systemAppsChip, fontSize = 12.sp) }
+                    )
+                    FilterChip(
+                        selected = false,
+                        onClick = onSelectPopularApps,
+                        label = { Text("+ Discord/Roblox", fontSize = 12.sp) }
+                    )
+                    if (settings.selectedPackages.isNotEmpty()) {
+                        FilterChip(
+                            selected = false,
+                            onClick = onClearSelectedApps,
+                            label = { Text(strings.clearChip, fontSize = 12.sp) }
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+
+                if (appsLoading) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = palette.accentSolid)
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = 18.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(filteredApps, key = { it.packageName }) { app ->
+                            val checked = settings.selectedPackages.contains(app.packageName)
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .applePressFeedback(pressedScale = 0.985f, hapticOnPress = true, onClick = { onTogglePackage(app.packageName) }),
+                                color = if (checked) palette.accentContainer.copy(alpha = 0.55f) else palette.bgSurface,
+                                border = BorderStroke(0.75.dp, if (checked) palette.accentSolid else palette.borderHairline),
+                                shape = RoundedCornerShape(14.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Checkbox(checked = checked, onCheckedChange = { onTogglePackage(app.packageName) })
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    if (app.icon != null) {
+                                        Image(
+                                            bitmap = app.icon,
+                                            contentDescription = app.label,
+                                            modifier = Modifier
+                                                .size(34.dp)
+                                                .clip(RoundedCornerShape(8.dp))
+                                        )
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(app.label, color = palette.textPrimary, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(app.packageName, color = palette.textSecondary, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     if (showImportDialog) {
         AlertDialog(
             onDismissRequest = { showImportDialog = false },
-            containerColor = palette.bgSurface,
+            containerColor = if (palette.isDark) Color(0xFF0A0A0C) else palette.bgSurface,
             title = { Text(strings.importBtn, color = palette.textPrimary) },
             text = {
                 OutlinedTextField(
@@ -1432,20 +1989,26 @@ private fun SettingsScreen(
         )
     }
 
+    val activeDns = DnsProviders.findById(settings.dnsProviderId)
+    val dnsSummary = if (settings.dohEnabled) "${activeDns.fallbackPlainIp} • DoH" else activeDns.fallbackPlainIp
+    val splitSummary = when (settings.splitTunnelMode) {
+        SplitTunnelMode.ALL_APPS -> if (isTr) "Tümü" else "All"
+        SplitTunnelMode.EXCLUDE_SELECTED -> if (isTr) "${settings.selectedPackages.size} hariç" else "${settings.selectedPackages.size} excl."
+        SplitTunnelMode.INCLUDE_SELECTED -> if (isTr) "${settings.selectedPackages.size} seçili" else "${settings.selectedPackages.size} incl."
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 112.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 108.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
             Text(strings.settingsTitle, style = MaterialTheme.typography.headlineLarge, color = palette.textPrimary)
         }
 
-        // Appearance, 5 AMOLED Accent Skins & Language
+        // Compact 1-tap AMOLED Accent Skin Strip right at top
         item {
-            AmoledSection(title = strings.appearanceLangTitle) {
-                Text(if (isTr) "AMOLED Renk Paleti (Skin)" else "AMOLED Accent Skin", style = MaterialTheme.typography.labelMedium, color = palette.textSecondary)
-                Spacer(modifier = Modifier.height(10.dp))
+            AmoledSection {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -1464,7 +2027,7 @@ private fun SettingsScreen(
                             )
                         ) {
                             Surface(
-                                modifier = Modifier.size(40.dp),
+                                modifier = Modifier.size(38.dp),
                                 shape = CircleShape,
                                 color = swatch,
                                 border = BorderStroke(
@@ -1492,102 +2055,36 @@ private fun SettingsScreen(
                         }
                     }
                 }
-
-                HorizontalDivider(color = palette.borderHairline, modifier = Modifier.padding(vertical = 14.dp))
-
-                Text(strings.themeLabel, style = MaterialTheme.typography.labelMedium, color = palette.textSecondary)
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(palette.bgControl)
-                        .padding(3.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    AppleSegmentButton(
-                        label = "AMOLED",
-                        selected = settings.themeMode == ThemeMode.DARK,
-                        onClick = { onThemeChange(ThemeMode.DARK) },
-                        modifier = Modifier.weight(1f)
-                    )
-                    AppleSegmentButton(
-                        label = strings.themeLight,
-                        selected = settings.themeMode == ThemeMode.LIGHT,
-                        onClick = { onThemeChange(ThemeMode.LIGHT) },
-                        modifier = Modifier.weight(1f)
-                    )
-                    AppleSegmentButton(
-                        label = strings.themeSystem,
-                        selected = settings.themeMode == ThemeMode.SYSTEM,
-                        onClick = { onThemeChange(ThemeMode.SYSTEM) },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(14.dp))
-                Text(strings.languageLabel, style = MaterialTheme.typography.labelMedium, color = palette.textSecondary)
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(palette.bgControl)
-                        .padding(3.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    AppleSegmentButton(
-                        label = "Türkçe",
-                        selected = settings.appLanguage == AppLanguage.TR,
-                        onClick = { onLanguageChange(AppLanguage.TR) },
-                        modifier = Modifier.weight(1f)
-                    )
-                    AppleSegmentButton(
-                        label = "English",
-                        selected = settings.appLanguage == AppLanguage.EN,
-                        onClick = { onLanguageChange(AppLanguage.EN) },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
             }
         }
 
-        // Battery Optimization Card
-        item {
-            val statusTint = if (batteryExempt) palette.statusSuccess else palette.statusWarning
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = palette.bgSurface),
-                border = BorderStroke(0.75.dp, statusTint.copy(alpha = 0.45f)),
-                shape = RoundedCornerShape(16.dp)
-            ) {
-                Row(
-                    modifier = Modifier.padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically
+        // Show battery warning banner ONLY when action is needed
+        if (!batteryExempt) {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = palette.bgSurface),
+                    border = BorderStroke(0.75.dp, palette.statusWarning.copy(alpha = 0.45f)),
+                    shape = RoundedCornerShape(16.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(statusTint.copy(alpha = 0.14f)),
-                        contentAlignment = Alignment.Center
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Rounded.BatteryChargingFull, contentDescription = null, tint = statusTint)
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (batteryExempt) strings.batteryActiveTitle else strings.batteryWarnTitle,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = palette.textPrimary
-                        )
-                        Text(
-                            text = if (batteryExempt) strings.batteryActiveDesc else strings.batteryWarnDesc,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = palette.textSecondary
-                        )
-                    }
-                    if (!batteryExempt) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(palette.statusWarning.copy(alpha = 0.14f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Rounded.BatteryChargingFull, contentDescription = null, tint = palette.statusWarning, modifier = Modifier.size(19.dp))
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(strings.batteryWarnTitle, style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
+                            Text(strings.batteryWarnDesc, style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
+                        }
                         Spacer(modifier = Modifier.width(8.dp))
                         OutlinedButton(
                             onClick = {
@@ -1608,23 +2105,184 @@ private fun SettingsScreen(
             }
         }
 
-        // Zero-Latency DNS AdBlocker
+        // Group 1: Network & Protection Accordion
         item {
-            AmoledSection(title = strings.adBlockTitle) {
-                SettingSwitchRow(
-                    title = strings.adBlockToggleTitle,
-                    subtitle = strings.adBlockToggleDesc,
-                    checked = settings.adBlockEnabled,
-                    onCheckedChange = onAdBlockToggle
-                )
-                if (settings.adBlockEnabled) {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "${vpnState.blockedAdsCount} ${strings.adsBlockedSuffix}",
-                        color = palette.accentText,
-                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                        fontWeight = FontWeight.SemiBold
+            AmoledSection(title = if (isTr) "Ağ ve Koruma" else "Network & Protection") {
+                // 1. DNS & DoH
+                AccordionRow(
+                    icon = Icons.Rounded.Dns,
+                    iconTint = palette.statusInfo,
+                    title = strings.dnsSectionTitle,
+                    badge = dnsSummary,
+                    expanded = expandedSection == "dns",
+                    onToggle = { expandedSection = if (expandedSection == "dns") null else "dns" }
+                ) {
+                    SettingSwitchRow(
+                        title = strings.dohToggleTitle,
+                        subtitle = strings.dohToggleDesc,
+                        checked = settings.dohEnabled,
+                        onCheckedChange = onDohToggle
                     )
+                    if (settings.dohEnabled) {
+                        HorizontalDivider(color = palette.borderHairline, modifier = Modifier.padding(vertical = 8.dp))
+                        SettingSwitchRow(
+                            title = strings.hijackDnsTitle,
+                            subtitle = strings.hijackDnsDesc,
+                            checked = settings.hijackAllDns,
+                            onCheckedChange = onHijackDnsToggle
+                        )
+                    }
+                    HorizontalDivider(color = palette.borderHairline, modifier = Modifier.padding(vertical = 10.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(strings.dnsProviderLabel, style = MaterialTheme.typography.labelMedium, color = palette.textSecondary)
+                        OutlinedButton(
+                            onClick = onRunDnsBenchmark,
+                            enabled = !isBenchmarkingDns,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            if (isBenchmarkingDns) {
+                                CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = palette.accentSolid)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(strings.measuringText, fontSize = 12.sp)
+                            } else {
+                                Icon(Icons.Rounded.Speed, contentDescription = null, modifier = Modifier.size(14.dp), tint = palette.accentText)
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(strings.findFastestDns, fontSize = 12.sp)
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+                    val latencyByProvider = remember(dnsBenchmarks) { dnsBenchmarks.associateBy { it.providerId } }
+                    DnsProviders.all.forEach { provider ->
+                        val chosen = settings.dnsProviderId == provider.id
+                        val bench = latencyByProvider[provider.id]
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .applePressFeedback(pressedScale = 0.985f, hapticOnPress = true, onClick = { onSelectDnsProvider(provider.id) })
+                                .padding(vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(selected = chosen, onClick = { onSelectDnsProvider(provider.id) })
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(provider.name, color = palette.textPrimary, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                Text(provider.subtitle, color = palette.textSecondary, style = MaterialTheme.typography.labelSmall)
+                            }
+                            if (bench != null) {
+                                Text(
+                                    text = if (bench.reachable) "${bench.latencyMs} ms" else "Err",
+                                    color = if (bench.reachable) palette.statusSuccess else palette.statusError,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                        if (provider.isCustom && chosen) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                OutlinedTextField(
+                                    value = customDohDraft,
+                                    onValueChange = { customDohDraft = it },
+                                    placeholder = { Text("https://dns.nextdns.io/...", fontSize = 12.sp) },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                OutlinedButton(
+                                    onClick = { onCustomDohUrlSave(customDohDraft) },
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Text("OK")
+                                }
+                            }
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = palette.borderHairline, modifier = Modifier.padding(vertical = 8.dp))
+
+                // 2. AdBlocker with inline quick switch
+                AccordionRow(
+                    icon = Icons.Rounded.Block,
+                    iconTint = palette.accentText,
+                    title = strings.adBlockTitle,
+                    badge = if (settings.adBlockEnabled) "${vpnState.blockedAdsCount} ${if (isTr) "engelli" else "blocked"}" else (if (isTr) "Kapalı" else "Off"),
+                    expanded = expandedSection == "adblock",
+                    onToggle = { expandedSection = if (expandedSection == "adblock") null else "adblock" }
+                ) {
+                    SettingSwitchRow(
+                        title = strings.adBlockToggleTitle,
+                        subtitle = strings.adBlockToggleDesc,
+                        checked = settings.adBlockEnabled,
+                        onCheckedChange = onAdBlockToggle
+                    )
+                    if (settings.adBlockEnabled) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedTextField(
+                                value = newBlockedDomain,
+                                onValueChange = { newBlockedDomain = it },
+                                placeholder = { Text(strings.addDomainPlaceholder, fontSize = 12.sp) },
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.weight(1f)
+                            )
+                            OutlinedButton(
+                                onClick = {
+                                    if (newBlockedDomain.isNotBlank()) {
+                                        onAddCustomBlockedDomain(newBlockedDomain)
+                                        newBlockedDomain = ""
+                                    }
+                                },
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Text(strings.addBtn)
+                            }
+                        }
+                        if (settings.customBlockedDomains.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                settings.customBlockedDomains.sorted().forEach { domain ->
+                                    InputChip(
+                                        selected = false,
+                                        onClick = { onRemoveCustomBlockedDomain(domain) },
+                                        label = { Text(domain, fontSize = 12.sp) },
+                                        trailingIcon = { Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(14.dp)) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = palette.borderHairline, modifier = Modifier.padding(vertical = 8.dp))
+
+                // 3. Excluded Domains (CDN / Banking Whitelist)
+                AccordionRow(
+                    icon = Icons.Rounded.Public,
+                    iconTint = palette.statusSuccess,
+                    title = strings.excludedDomainsTitle,
+                    badge = "${settings.excludedDomains.size} ${if (isTr) "site" else "sites"}",
+                    expanded = expandedSection == "excluded",
+                    onToggle = { expandedSection = if (expandedSection == "excluded") null else "excluded" }
+                ) {
+                    Text(strings.excludedDomainsDesc, style = MaterialTheme.typography.labelMedium, color = palette.textSecondary)
                     Spacer(modifier = Modifier.height(10.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1632,18 +2290,18 @@ private fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         OutlinedTextField(
-                            value = newBlockedDomain,
-                            onValueChange = { newBlockedDomain = it },
-                            placeholder = { Text(strings.addDomainPlaceholder, fontSize = 12.sp) },
+                            value = newExcludedDomain,
+                            onValueChange = { newExcludedDomain = it },
+                            placeholder = { Text("banka.com.tr", fontSize = 12.sp) },
                             singleLine = true,
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.weight(1f)
                         )
                         OutlinedButton(
                             onClick = {
-                                if (newBlockedDomain.isNotBlank()) {
-                                    onAddCustomBlockedDomain(newBlockedDomain)
-                                    newBlockedDomain = ""
+                                if (newExcludedDomain.isNotBlank()) {
+                                    onAddExcludedDomain(newExcludedDomain)
+                                    newExcludedDomain = ""
                                 }
                             },
                             shape = RoundedCornerShape(12.dp)
@@ -1651,13 +2309,13 @@ private fun SettingsScreen(
                             Text(strings.addBtn)
                         }
                     }
-                    if (settings.customBlockedDomains.isNotEmpty()) {
+                    if (settings.excludedDomains.isNotEmpty()) {
                         Spacer(modifier = Modifier.height(8.dp))
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            settings.customBlockedDomains.sorted().forEach { domain ->
+                            settings.excludedDomains.sorted().forEach { domain ->
                                 InputChip(
                                     selected = false,
-                                    onClick = { onRemoveCustomBlockedDomain(domain) },
+                                    onClick = { onRemoveExcludedDomain(domain) },
                                     label = { Text(domain, fontSize = 12.sp) },
                                     trailingIcon = { Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(14.dp)) }
                                 )
@@ -1665,326 +2323,264 @@ private fun SettingsScreen(
                         }
                     }
                 }
-            }
-        }
 
-        // Excluded Domains (DPI Bypass Whitelist)
-        item {
-            AmoledSection(title = strings.excludedDomainsTitle) {
-                Text(strings.excludedDomainsDesc, style = MaterialTheme.typography.labelMedium, color = palette.textSecondary)
-                Spacer(modifier = Modifier.height(10.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                HorizontalDivider(color = palette.borderHairline, modifier = Modifier.padding(vertical = 8.dp))
+
+                // 4. Split Tunneling + Full-height Searchable App Picker Sheet
+                AccordionRow(
+                    icon = Icons.Rounded.Apps,
+                    iconTint = palette.accentText,
+                    title = strings.splitSectionTitle,
+                    badge = splitSummary,
+                    expanded = expandedSection == "split",
+                    onToggle = { expandedSection = if (expandedSection == "split") null else "split" }
                 ) {
-                    OutlinedTextField(
-                        value = newExcludedDomain,
-                        onValueChange = { newExcludedDomain = it },
-                        placeholder = { Text("banka.com.tr", fontSize = 12.sp) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f)
+                    val modes = listOf(
+                        Triple(SplitTunnelMode.ALL_APPS, strings.allAppsTitle, strings.allAppsDesc),
+                        Triple(SplitTunnelMode.EXCLUDE_SELECTED, strings.excludeAppsTitle, strings.excludeAppsDesc),
+                        Triple(SplitTunnelMode.INCLUDE_SELECTED, strings.includeAppsTitle, strings.includeAppsDesc)
                     )
-                    OutlinedButton(
-                        onClick = {
-                            if (newExcludedDomain.isNotBlank()) {
-                                onAddExcludedDomain(newExcludedDomain)
-                                newExcludedDomain = ""
+                    modes.forEach { (mode, title, desc) ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .applePressFeedback(pressedScale = 0.985f, hapticOnPress = true, onClick = { onSplitModeChange(mode) })
+                                .padding(vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(selected = settings.splitTunnelMode == mode, onClick = { onSplitModeChange(mode) })
+                            Column {
+                                Text(title, color = palette.textPrimary, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                Text(desc, color = palette.textSecondary, style = MaterialTheme.typography.labelSmall)
                             }
-                        },
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text(strings.addBtn)
-                    }
-                }
-                if (settings.excludedDomains.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        settings.excludedDomains.sorted().forEach { domain ->
-                            InputChip(
-                                selected = false,
-                                onClick = { onRemoveExcludedDomain(domain) },
-                                label = { Text(domain, fontSize = 12.sp) },
-                                trailingIcon = { Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(14.dp)) }
-                            )
                         }
                     }
-                }
-            }
-        }
 
-        // DNS Settings + Benchmark
-        item {
-            AmoledSection(title = strings.dnsSectionTitle) {
-                SettingSwitchRow(
-                    title = strings.dohToggleTitle,
-                    subtitle = strings.dohToggleDesc,
-                    checked = settings.dohEnabled,
-                    onCheckedChange = onDohToggle
-                )
-                if (settings.dohEnabled) {
-                    HorizontalDivider(color = palette.borderHairline, modifier = Modifier.padding(vertical = 8.dp))
-                    SettingSwitchRow(
-                        title = strings.hijackDnsTitle,
-                        subtitle = strings.hijackDnsDesc,
-                        checked = settings.hijackAllDns,
-                        onCheckedChange = onHijackDnsToggle
-                    )
-                }
-                HorizontalDivider(color = palette.borderHairline, modifier = Modifier.padding(vertical = 10.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(strings.dnsProviderLabel, style = MaterialTheme.typography.labelMedium, color = palette.textSecondary)
-                    OutlinedButton(
-                        onClick = onRunDnsBenchmark,
-                        enabled = !isBenchmarkingDns,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        if (isBenchmarkingDns) {
-                            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = palette.accentSolid)
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(strings.measuringText, fontSize = 12.sp)
-                        } else {
-                            Icon(Icons.Rounded.Speed, contentDescription = null, modifier = Modifier.size(14.dp), tint = palette.accentText)
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(strings.findFastestDns, fontSize = 12.sp)
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(6.dp))
-                val latencyByProvider = remember(dnsBenchmarks) {
-                    dnsBenchmarks.associateBy { it.providerId }
-                }
-                DnsProviders.all.forEach { provider ->
-                    val chosen = settings.dnsProviderId == provider.id
-                    val bench = latencyByProvider[provider.id]
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .applePressFeedback(pressedScale = 0.985f, hapticOnPress = true, onClick = { onSelectDnsProvider(provider.id) })
-                            .padding(vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        RadioButton(selected = chosen, onClick = { onSelectDnsProvider(provider.id) })
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(provider.name, color = palette.textPrimary, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                            Text(provider.subtitle, color = palette.textSecondary, style = MaterialTheme.typography.labelMedium)
-                        }
-                        if (bench != null) {
+                    if (settings.splitTunnelMode != SplitTunnelMode.ALL_APPS) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Button(
+                            onClick = { showAppPickerSheet = true },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = palette.accentSolid,
+                                contentColor = palette.accentOnSolid
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(46.dp)
+                                .applePressFeedback(pressedScale = 0.97f)
+                        ) {
+                            Icon(Icons.Rounded.Apps, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = if (bench.reachable) "${bench.latencyMs} ms" else "Err",
-                                color = if (bench.reachable) palette.statusSuccess else palette.statusError,
-                                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                text = if (isTr) "Uygulamaları Seç (${settings.selectedPackages.size})" else "Choose Apps (${settings.selectedPackages.size})",
                                 fontWeight = FontWeight.Bold
                             )
                         }
                     }
-                    if (provider.isCustom && chosen) {
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            OutlinedTextField(
-                                value = customDohDraft,
-                                onValueChange = { customDohDraft = it },
-                                placeholder = { Text("https://dns.nextdns.io/...", fontSize = 12.sp) },
-                                singleLine = true,
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.weight(1f)
-                            )
-                            OutlinedButton(
-                                onClick = { onCustomDohUrlSave(customDohDraft) },
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Text("OK")
-                            }
-                        }
-                    }
                 }
             }
         }
 
-        // Split Tunneling
+        // Group 2: Appearance, Language & System Accordion
         item {
-            AmoledSection(title = strings.splitSectionTitle) {
-                val modes = listOf(
-                    Triple(SplitTunnelMode.ALL_APPS, strings.allAppsTitle, strings.allAppsDesc),
-                    Triple(SplitTunnelMode.EXCLUDE_SELECTED, strings.excludeAppsTitle, strings.excludeAppsDesc),
-                    Triple(SplitTunnelMode.INCLUDE_SELECTED, strings.includeAppsTitle, strings.includeAppsDesc)
-                )
-                modes.forEach { (mode, title, desc) ->
+            val themeSummary = when (settings.themeMode) {
+                ThemeMode.DARK -> "AMOLED"
+                ThemeMode.LIGHT -> strings.themeLight
+                ThemeMode.SYSTEM -> strings.themeSystem
+            }
+            AmoledSection(title = if (isTr) "Uygulama ve Sistem" else "App & System") {
+                AccordionRow(
+                    icon = Icons.Rounded.Palette,
+                    iconTint = palette.accentText,
+                    title = strings.appearanceLangTitle,
+                    badge = "$themeSummary • ${settings.appLanguage.name}",
+                    expanded = expandedSection == "appearance",
+                    onToggle = { expandedSection = if (expandedSection == "appearance") null else "appearance" }
+                ) {
+                    Text(strings.themeLabel, style = MaterialTheme.typography.labelMedium, color = palette.textSecondary)
+                    Spacer(modifier = Modifier.height(6.dp))
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .applePressFeedback(pressedScale = 0.985f, hapticOnPress = true, onClick = { onSplitModeChange(mode) })
-                            .padding(vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(palette.bgControl)
+                            .padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        RadioButton(selected = settings.splitTunnelMode == mode, onClick = { onSplitModeChange(mode) })
-                        Column {
-                            Text(title, color = palette.textPrimary, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                            Text(desc, color = palette.textSecondary, style = MaterialTheme.typography.labelMedium)
-                        }
+                        AppleSegmentButton("AMOLED", settings.themeMode == ThemeMode.DARK, { onThemeChange(ThemeMode.DARK) }, Modifier.weight(1f))
+                        AppleSegmentButton(strings.themeLight, settings.themeMode == ThemeMode.LIGHT, { onThemeChange(ThemeMode.LIGHT) }, Modifier.weight(1f))
+                        AppleSegmentButton(strings.themeSystem, settings.themeMode == ThemeMode.SYSTEM, { onThemeChange(ThemeMode.SYSTEM) }, Modifier.weight(1f))
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(strings.languageLabel, style = MaterialTheme.typography.labelMedium, color = palette.textSecondary)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(palette.bgControl)
+                            .padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        AppleSegmentButton("Türkçe", settings.appLanguage == AppLanguage.TR, { onLanguageChange(AppLanguage.TR) }, Modifier.weight(1f))
+                        AppleSegmentButton("English", settings.appLanguage == AppLanguage.EN, { onLanguageChange(AppLanguage.EN) }, Modifier.weight(1f))
                     }
                 }
 
-                if (settings.splitTunnelMode != SplitTunnelMode.ALL_APPS) {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        placeholder = { Text(strings.searchAppsPlaceholder) },
-                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = showSystemApps,
-                            onClick = { showSystemApps = !showSystemApps },
-                            label = { Text(strings.systemAppsChip, fontSize = 12.sp) }
-                        )
-                        FilterChip(
-                            selected = false,
-                            onClick = onSelectPopularApps,
-                            label = { Text("+ Discord/Roblox", fontSize = 12.sp) }
-                        )
-                        if (settings.selectedPackages.isNotEmpty()) {
-                            FilterChip(
-                                selected = false,
-                                onClick = onClearSelectedApps,
-                                label = { Text(strings.clearChip, fontSize = 12.sp) }
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(4.dp))
-                    if (appsLoading) {
-                        Box(
+                HorizontalDivider(color = palette.borderHairline, modifier = Modifier.padding(vertical = 8.dp))
+
+                AccordionRow(
+                    icon = Icons.Rounded.Settings,
+                    iconTint = palette.textSecondary,
+                    title = if (isTr) "Sistem, Yedekleme & Kurulum" else "System, Backup & Setup",
+                    badge = "v1.0.0",
+                    expanded = expandedSection == "system",
+                    onToggle = { expandedSection = if (expandedSection == "system") null else "system" }
+                ) {
+                    if (batteryExempt) {
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(16.dp),
-                            contentAlignment = Alignment.Center
+                                .padding(bottom = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            CircularProgressIndicator(color = palette.accentSolid)
+                            Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = palette.statusSuccess, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(strings.batteryActiveTitle, style = MaterialTheme.typography.labelMedium, color = palette.statusSuccess)
                         }
-                    } else {
-                        Text(
-                            text = "${settings.selectedPackages.size} / ${filteredApps.size}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = palette.accentText
-                        )
                     }
-                }
-            }
-        }
-
-        if (settings.splitTunnelMode != SplitTunnelMode.ALL_APPS && !appsLoading) {
-            items(filteredApps, key = { it.packageName }) { app ->
-                val checked = settings.selectedPackages.contains(app.packageName)
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .applePressFeedback(pressedScale = 0.985f, hapticOnPress = true, onClick = { onTogglePackage(app.packageName) }),
-                    color = palette.bgSurface,
-                    border = BorderStroke(0.75.dp, if (checked) palette.accentSolid else palette.borderHairline),
-                    shape = RoundedCornerShape(14.dp)
-                ) {
+                    SettingSwitchRow(
+                        title = strings.ipv6Title,
+                        subtitle = strings.ipv6Desc,
+                        checked = settings.ipv6Enabled,
+                        onCheckedChange = onIpv6Toggle
+                    )
+                    HorizontalDivider(color = palette.borderHairline, modifier = Modifier.padding(vertical = 8.dp))
+                    SettingSwitchRow(
+                        title = strings.bootStartTitle,
+                        subtitle = strings.bootStartDesc,
+                        checked = settings.autoStartOnBoot,
+                        onCheckedChange = onAutoStartToggle
+                    )
+                    HorizontalDivider(color = palette.borderHairline, modifier = Modifier.padding(vertical = 10.dp))
+                    Text(strings.configShareTitle, style = MaterialTheme.typography.labelMedium, color = palette.textSecondary)
+                    Spacer(modifier = Modifier.height(8.dp))
                     Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Checkbox(checked = checked, onCheckedChange = { onTogglePackage(app.packageName) })
-                        Spacer(modifier = Modifier.width(6.dp))
-                        if (app.icon != null) {
-                            Image(
-                                bitmap = app.icon,
-                                contentDescription = app.label,
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
+                        OutlinedButton(
+                            onClick = {
+                                val json = onExportConfig()
+                                clipboard.setText(AnnotatedString(json))
+                            },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(Icons.Rounded.FileUpload, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(strings.exportBtn)
                         }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(app.label, color = palette.textPrimary, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(app.packageName, color = palette.textSecondary, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        OutlinedButton(
+                            onClick = { showImportDialog = true },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(Icons.Rounded.FileDownload, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(strings.importBtn)
                         }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedButton(
+                        onClick = onReopenOnboarding,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text(if (isTr) "Kurulum Sihirbazını Tekrar Aç" else "Re-open Setup Wizard")
                     }
                 }
             }
         }
+    }
+}
 
-        // Config Export / Import
-        item {
-            AmoledSection(title = strings.configShareTitle) {
-                Text(strings.configShareDesc, style = MaterialTheme.typography.labelMedium, color = palette.textSecondary)
-                Spacer(modifier = Modifier.height(10.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = {
-                            val json = onExportConfig()
-                            clipboard.setText(AnnotatedString(json))
-                        },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Icon(Icons.Rounded.FileUpload, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(strings.exportBtn)
-                    }
-                    OutlinedButton(
-                        onClick = { showImportDialog = true },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Icon(Icons.Rounded.FileDownload, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(strings.importBtn)
-                    }
-                }
+@Composable
+private fun AccordionRow(
+    icon: ImageVector,
+    iconTint: Color,
+    title: String,
+    badge: String,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    val palette = LocalOpenDpiPalette.current
+    val rotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = MotionTokens.stateTween(),
+        label = "accordionChevron"
+    )
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .applePressFeedback(pressedScale = 0.985f, hapticOnPress = true, onClick = onToggle)
+                .padding(vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(palette.bgControl),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(18.dp))
             }
+            Spacer(modifier = Modifier.width(12.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                color = palette.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = badge,
+                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                color = palette.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+            Icon(
+                imageVector = Icons.Rounded.ExpandMore,
+                contentDescription = null,
+                tint = palette.textTertiary,
+                modifier = Modifier
+                    .size(20.dp)
+                    .graphicsLayer { rotationZ = rotation }
+            )
         }
 
-        // General Settings
-        item {
-            AmoledSection(title = strings.generalSectionTitle) {
-                SettingSwitchRow(
-                    title = strings.ipv6Title,
-                    subtitle = strings.ipv6Desc,
-                    checked = settings.ipv6Enabled,
-                    onCheckedChange = onIpv6Toggle
-                )
-                HorizontalDivider(color = palette.borderHairline, modifier = Modifier.padding(vertical = 8.dp))
-                SettingSwitchRow(
-                    title = strings.bootStartTitle,
-                    subtitle = strings.bootStartDesc,
-                    checked = settings.autoStartOnBoot,
-                    onCheckedChange = onAutoStartToggle
-                )
-                HorizontalDivider(color = palette.borderHairline, modifier = Modifier.padding(vertical = 10.dp))
-                OutlinedButton(
-                    onClick = onReopenOnboarding,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Text(if (isTr) "Kurulum Sihirbazını Tekrar Aç" else "Re-open Setup Wizard")
-                }
+        AnimatedVisibility(
+            visible = expanded,
+            enter = fadeIn(MotionTokens.stateTween()) + expandVertically(MotionTokens.transitionTween()),
+            exit = fadeOut(MotionTokens.stateTween()) + shrinkVertically(MotionTokens.transitionTween())
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 10.dp, bottom = 4.dp)
+            ) {
+                content()
             }
         }
     }
@@ -2006,7 +2602,7 @@ private fun SettingSwitchRow(
     ) {
         Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
             Text(title, color = palette.textPrimary, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-            Text(subtitle, color = palette.textSecondary, style = MaterialTheme.typography.labelMedium)
+            Text(subtitle, color = palette.textSecondary, style = MaterialTheme.typography.labelSmall)
         }
         Switch(
             checked = checked,
@@ -2021,34 +2617,45 @@ private fun SettingSwitchRow(
 @Composable
 private fun LogsScreen(
     strings: AppStrings,
+    isTr: Boolean,
     logs: List<LogEntry>,
     onClear: () -> Unit,
     onCopied: () -> Unit
 ) {
     val palette = LocalOpenDpiPalette.current
     val clipboard = LocalClipboardManager.current
+    var levelFilter by remember { mutableStateOf("ALL") }
+
+    val filteredLogs = remember(logs, levelFilter) {
+        when (levelFilter) {
+            "WARN" -> logs.filter { it.level == "WARN" || it.level == "ERROR" }
+            "ERROR" -> logs.filter { it.level == "ERROR" }
+            else -> logs
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 106.dp)
+            .padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 106.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(strings.logsTitle, style = MaterialTheme.typography.headlineLarge, color = palette.textPrimary)
                 Text(strings.logsDesc, style = MaterialTheme.typography.labelMedium, color = palette.textSecondary)
             }
             Row {
                 IconButton(
                     onClick = {
-                        val text = logs.joinToString("\n") { "[${it.timestamp}] [${it.level}] ${it.message}" }
+                        val text = filteredLogs.joinToString("\n") { "[${it.timestamp}] [${it.level}] ${it.message}" }
                         clipboard.setText(AnnotatedString(text))
                         onCopied()
                     },
-                    enabled = logs.isNotEmpty()
+                    enabled = filteredLogs.isNotEmpty()
                 ) {
                     Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy", tint = palette.textSecondary)
                 }
@@ -2057,14 +2664,46 @@ private fun LogsScreen(
                 }
             }
         }
-        Spacer(modifier = Modifier.height(12.dp))
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(palette.bgControl)
+                .padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            AppleSegmentButton(
+                label = if (isTr) "Tümü (${logs.size})" else "All (${logs.size})",
+                selected = levelFilter == "ALL",
+                onClick = { levelFilter = "ALL" },
+                modifier = Modifier.weight(1f)
+            )
+            AppleSegmentButton(
+                label = if (isTr) "Uyarı" else "Warn",
+                selected = levelFilter == "WARN",
+                onClick = { levelFilter = "WARN" },
+                modifier = Modifier.weight(1f)
+            )
+            AppleSegmentButton(
+                label = if (isTr) "Hata" else "Error",
+                selected = levelFilter == "ERROR",
+                onClick = { levelFilter = "ERROR" },
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
         Card(
             modifier = Modifier.fillMaxSize(),
             colors = CardDefaults.cardColors(containerColor = palette.logBackground),
             border = BorderStroke(0.75.dp, palette.borderHairline),
             shape = RoundedCornerShape(16.dp)
         ) {
-            if (logs.isEmpty()) {
+            if (filteredLogs.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(strings.logsEmpty, color = palette.textSecondary, style = MaterialTheme.typography.bodyMedium)
                 }
@@ -2074,7 +2713,7 @@ private fun LogsScreen(
                     contentPadding = PaddingValues(14.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    items(logs.asReversed()) { entry ->
+                    items(filteredLogs.asReversed()) { entry ->
                         val levelColor = when (entry.level) {
                             "ERROR" -> palette.statusError
                             "WARN" -> palette.statusWarning

@@ -57,7 +57,7 @@ class DpiProfilesTest {
 
     @Test
     fun allPresetProfilesProduceNonEmptyArgs() {
-        assertTrue(DpiProfiles.presets.size >= 6)
+        assertTrue(DpiProfiles.presets.size >= 5)
         for (preset in DpiProfiles.presets) {
             val tokens = DpiProfiles.tokenizeArgs(preset.args)
             assertFalse("Preset ${preset.id} should not have empty args", tokens.isEmpty())

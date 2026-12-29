@@ -10,62 +10,34 @@ data class DpiProfile(
 
 object DpiProfiles {
     const val ID_SMART_AUTO = "smart_auto"
-    const val ID_AUTO_ONLY_BLOCKED = "auto_only_blocked"
     const val ID_GAMING_LOW_PING = "gaming_low_ping"
-    const val ID_TURK_TELEKOM = "turk_telekom"
     const val ID_SUPERONLINE = "superonline"
-    const val ID_VODAFONE = "vodafone"
-    const val ID_LIGHT_FAST = "light_fast"
     const val ID_AGGRESSIVE = "aggressive_fake"
     const val ID_CUSTOM = "custom"
 
     val presets: List<DpiProfile> = listOf(
         DpiProfile(
             id = ID_SMART_AUTO,
-            name = "Otomatik Akıllı (Önerilen • %100 Uyumlu)",
-            subtitle = "TikTok/Instagram/Oyun uyumlu TCP SNI bölme + gerekirse kademeli OOB/TLSRec/Fake",
+            name = "Akıllı Otomatik (Önerilen)",
+            subtitle = "TT, Vodafone, TurkNet & Kablonet • TikTok/Instagram/Oyun %100 uyumlu",
             args = "-s 1+s -M h,d,r -A t,r,s -o 1 -s 1+s -M h,d,r -A t,r,s -r 1+s -o 1 -A t,r,s -d 1 -r 1+s -A t,r,s -f -1 -t 5 -n www.google.com -s 1+s"
         ),
         DpiProfile(
-            id = ID_AUTO_ONLY_BLOCKED,
-            name = "Sadece Engellilere Uygula (Pasif Akıllı)",
-            subtitle = "TikTok, banka ve açık sitelere hiç dokunmaz; yalnızca İSS engelinde devreye girer",
-            args = "-T 2 -A t,r,s -s 1+s -M h,d,r -A t,r,s -o 1 -r 1+s -A t,r,s -d 1 -r 1+s"
-        ),
-        DpiProfile(
             id = ID_GAMING_LOW_PING,
-            name = "Oyun & Ultra Düşük Ping (Roblox / Discord)",
-            subtitle = "Sıfır UDP müdahalesi + TikTok/oyun uyumlu hafif TCP SNI bölme",
+            name = "Oyun & Ultra Düşük Ping",
+            subtitle = "Roblox & Discord için Direct UDP Fast-Path + en hafif TCP bölme",
             args = "-s 1+s -M h,r -A t,r,s -o 1 -s 1+s -A t,r,s -r 1+s -o 1"
-        ),
-        DpiProfile(
-            id = ID_TURK_TELEKOM,
-            name = "Türk Telekom / Mobil",
-            subtitle = "TT Ev İnterneti, TT Mobil, BİMcell, Pttcell için optimize",
-            args = "-s 1+s -o 1 -M h,d,r -A t,r,s -r 1+s -d 1 -A t,r,s -f -1 -t 5 -n www.google.com -s 1+s"
         ),
         DpiProfile(
             id = ID_SUPERONLINE,
             name = "Superonline / Turkcell",
-            subtitle = "Superonline Fiber ve Turkcell mobil DPI filtresi için (TikTok uyumlu)",
+            subtitle = "Superonline Fiber ve Turkcell mobil DPI filtresi için özel ayar",
             args = "-s 2+s -M h,d,r -A t,r,s -o 1 -s 2+s -A t,r,s -r 1+s -q 1 -A t,r,s -f -1 -t 4 -n www.google.com -r 1+s"
         ),
         DpiProfile(
-            id = ID_VODAFONE,
-            name = "Vodafone Ev & Mobil",
-            subtitle = "Vodafone sabit ve mobil hatlar için SNI bölme + fallback",
-            args = "-s 1+s -M h,d,r -A t,r,s -d 1 -s 1+s -A t,r,s -o 1 -r 1+s"
-        ),
-        DpiProfile(
-            id = ID_LIGHT_FAST,
-            name = "Hafif & Ultra Hızlı",
-            subtitle = "TurkNet, Kablonet ve hafif DPI uygulayan ağlar için",
-            args = "-s 1 -M h,r -A t,r,s -s 1+s -o 1"
-        ),
-        DpiProfile(
             id = ID_AGGRESSIVE,
-            name = "Agresif DPI Bypass",
-            subtitle = "Sert engellemeler için Fake TTL + Disorder + DisOOB",
+            name = "Güçlü Bypass (Sert Engel)",
+            subtitle = "Katı İSS / okul / iş ağları için Fake TTL + Disorder",
             args = "-f -1 -t 5 -n www.google.com -r 1+s -d 1 -M h,d,r -a 3 -A t,r,s -q 1+s -r 1+s -a 3"
         ),
         DpiProfile(
@@ -77,8 +49,14 @@ object DpiProfiles {
         )
     )
 
-    fun findById(id: String): DpiProfile =
-        presets.firstOrNull { it.id == id } ?: presets.first()
+    fun findById(id: String): DpiProfile {
+        val mappedId = when (id) {
+            "light_fast" -> ID_GAMING_LOW_PING
+            "turk_telekom", "vodafone", "auto_only_blocked" -> ID_SMART_AUTO
+            else -> id
+        }
+        return presets.firstOrNull { it.id == mappedId } ?: presets.first()
+    }
 
     /**
      * Parses a CLI argument string into an argv array, supporting single and double quotes.

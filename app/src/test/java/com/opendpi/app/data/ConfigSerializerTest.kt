@@ -18,7 +18,7 @@ class ConfigSerializerTest {
         val original = AppSettings(
             selectedProfileId = DpiProfiles.ID_SUPERONLINE,
             separateMobileProfile = true,
-            mobileProfileId = DpiProfiles.ID_TURK_TELEKOM,
+            mobileProfileId = DpiProfiles.ID_GAMING_LOW_PING,
             customProfileArgs = """-o 1 -n "www.google.com" -r 1+s""",
             dohEnabled = true,
             hijackAllDns = false,
@@ -62,6 +62,6 @@ class ConfigSerializerTest {
         assertTrue(result.isSuccess)
         val settings = result.getOrThrow()
         assertEquals(DpiProfiles.ID_SMART_AUTO, settings.selectedProfileId)
-        assertEquals(DnsProviders.ID_GOOGLE, settings.dnsProviderId)
+        assertEquals(DnsProviders.ID_CLOUDFLARE, settings.dnsProviderId)
     }
 }

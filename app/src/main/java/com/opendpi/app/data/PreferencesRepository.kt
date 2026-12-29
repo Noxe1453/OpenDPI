@@ -66,7 +66,7 @@ class PreferencesRepository(private val context: Context) {
         AppSettings(
             selectedProfileId = prefs[Keys.SELECTED_PROFILE_ID] ?: DpiProfiles.ID_SMART_AUTO,
             separateMobileProfile = prefs[Keys.SEPARATE_MOBILE_PROFILE] ?: false,
-            mobileProfileId = prefs[Keys.MOBILE_PROFILE_ID] ?: DpiProfiles.ID_TURK_TELEKOM,
+            mobileProfileId = prefs[Keys.MOBILE_PROFILE_ID] ?: DpiProfiles.ID_SMART_AUTO,
             customProfileArgs = prefs[Keys.CUSTOM_PROFILE_ARGS] ?: "-r 1+s -o 1 -a 1",
             dohEnabled = prefs[Keys.DOH_ENABLED] ?: true,
             hijackAllDns = prefs[Keys.HIJACK_ALL_DNS] ?: true,

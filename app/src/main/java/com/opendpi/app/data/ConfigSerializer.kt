@@ -56,11 +56,11 @@ object ConfigSerializer {
 
         val mobileProfileId = extractString(trimmed, "mobileProfileId")
             ?.takeIf { id -> DpiProfiles.presets.any { it.id == id } }
-            ?: DpiProfiles.ID_TURK_TELEKOM
+            ?: DpiProfiles.ID_SMART_AUTO
 
         val dnsProviderId = extractString(trimmed, "dnsProviderId")
             ?.takeIf { id -> DnsProviders.all.any { it.id == id } }
-            ?: DnsProviders.ID_GOOGLE
+            ?: DnsProviders.ID_CLOUDFLARE
 
         val splitMode = extractString(trimmed, "splitTunnelMode")
             ?.let { runCatching { SplitTunnelMode.valueOf(it) }.getOrNull() }
