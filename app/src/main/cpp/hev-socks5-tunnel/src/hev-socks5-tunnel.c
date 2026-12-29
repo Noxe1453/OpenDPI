@@ -44,6 +44,7 @@
 #include "hev-config-const.h"
 #include "hev-socks5-session-tcp.h"
 #include "hev-socks5-session-udp.h"
+#include "hev-direct-udp.h"
 
 #include "hev-socks5-tunnel.h"
 
@@ -346,6 +347,12 @@ udp_recv_handler (void *arg, struct udp_pcb *pcb, struct pbuf *p,
         }
     }
 
+    if (hev_direct_udp_is_enabled ()) {
+        if (hev_direct_udp_spawn (pcb, &mutex) < 0)
+            udp_recv (pcb, udp_drop_handler, NULL);
+        return;
+    }
+
     /* As for TCP, the session can't be destroyed here. */
     stack_size = hev_config_get_misc_task_stack_size ();
     task = hev_task_new (stack_size);
@@ -390,6 +397,8 @@ event_task_entry (void *data)
         sd = container_of (node, HevSocks5SessionData, node);
         hev_socks5_session_terminate (sd->self);
     }
+
+    hev_direct_udp_terminate_all ();
 
     hev_task_join (task_lwip_io);
     hev_task_join (task_lwip_timer);

@@ -20,4 +20,7 @@ object TunnelNative {
 
     @JvmStatic
     external fun TProxyGetStats(): LongArray
+
+    @JvmStatic
+    external fun TProxyConfigureDirectUdp(enabled: Boolean, dohPort: Int, hijackAllDns: Boolean)
 }

@@ -70,7 +70,7 @@ class PreferencesRepository(private val context: Context) {
             customProfileArgs = prefs[Keys.CUSTOM_PROFILE_ARGS] ?: "-r 1+s -o 1 -a 1",
             dohEnabled = prefs[Keys.DOH_ENABLED] ?: true,
             hijackAllDns = prefs[Keys.HIJACK_ALL_DNS] ?: true,
-            dnsProviderId = prefs[Keys.DNS_PROVIDER_ID] ?: DnsProviders.ID_GOOGLE,
+            dnsProviderId = prefs[Keys.DNS_PROVIDER_ID] ?: DnsProviders.ID_CLOUDFLARE,
             customDohUrl = prefs[Keys.CUSTOM_DOH_URL] ?: "",
             adBlockEnabled = prefs[Keys.AD_BLOCK_ENABLED] ?: false,
             customBlockedDomains = prefs[Keys.CUSTOM_BLOCKED_DOMAINS] ?: emptySet(),

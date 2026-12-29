@@ -6,7 +6,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.ConnectionPool
 import okhttp3.Dispatcher
 import okhttp3.MediaType.Companion.toMediaType
@@ -119,6 +121,43 @@ class LocalDohServer(
                 .build()
             client.newCall(req).execute().close()
         }
+        // Pre-warm core gaming & social domains into RAM cache (<0.2 ms instant hits)
+        val warmDomains = listOf(
+            "www.roblox.com",
+            "apis.roblox.com",
+            "gamejoin.roblox.com",
+            "auth.roblox.com",
+            "discord.com",
+            "gateway.discord.gg",
+            "www.instagram.com"
+        )
+        for (host in warmDomains) {
+            scope?.launch {
+                runCatching {
+                    val query = buildMinimalAQuery(host)
+                    resolveDnsWireSuspend(query)
+                }
+            }
+        }
+    }
+
+    private fun buildMinimalAQuery(host: String): ByteArray {
+        val labels = host.split('.')
+        var size = 12 + 1 + 4
+        for (l in labels) size += 1 + l.length
+        val buf = ByteArray(size)
+        buf[0] = 0x12; buf[1] = 0x34
+        buf[2] = 0x01; buf[3] = 0x00 // standard recursive query
+        buf[5] = 0x01 // QDCOUNT = 1
+        var off = 12
+        for (l in labels) {
+            buf[off++] = l.length.toByte()
+            for (c in l) buf[off++] = c.code.toByte()
+        }
+        buf[off++] = 0
+        buf[off++] = 0; buf[off++] = 1 // QTYPE = A
+        buf[off++] = 0; buf[off] = 1   // QCLASS = IN
+        return buf
     }
 
     fun refreshConnections() {
@@ -173,7 +212,7 @@ class LocalDohServer(
             return DnsPacketParser.buildServFailResponse(exactQuery)
         }
 
-        val response = queryUpstreamWithFallback(exactQuery)
+        val response = queryUpstreamHedgedSuspend(exactQuery)
         if (response != null && response.size >= 12) {
             return DnsPacketParser.rewriteTransactionId(response, exactQuery)
         }
@@ -225,7 +264,7 @@ class LocalDohServer(
             return prev.await()
         }
         return try {
-            val response = queryUpstreamWithFallback(query)
+            val response = queryUpstreamHedgedSuspend(query)
             if (response != null && response.size >= 12) {
                 storeInCache(key, response)
             }
@@ -249,6 +288,53 @@ class LocalDohServer(
         val freshUntil = now + ttlSec * 1000L
         val staleUntil = freshUntil + STALE_GRACE_MS
         cache[key] = CacheEntry(response, freshUntil, staleUntil)
+    }
+
+    /**
+     * Hedged Dual-Race DoH: fires primary immediately; if it hasn't answered within 110 ms
+     * (e.g. distant DNS POP or transient congestion), launches fallback in parallel and returns
+     * whichever valid response finishes first.
+     */
+    private suspend fun queryUpstreamHedgedSuspend(query: ByteArray): ByteArray? {
+        val currentScope = scope ?: return queryUpstreamWithFallback(query)
+        if (fallbackDohUrl == dohUrl) {
+            return queryUpstreamDoh(dohUrl, query)
+        }
+        val winner = CompletableDeferred<ByteArray?>()
+        val primaryDone = AtomicBoolean(false)
+        val fallbackDone = AtomicBoolean(false)
+
+        val primaryJob = currentScope.launch {
+            val res = queryUpstreamDoh(dohUrl, query)
+            primaryDone.set(true)
+            if (res != null && res.size >= 12) {
+                winner.complete(res)
+            } else if (fallbackDone.get()) {
+                winner.complete(null)
+            }
+        }
+
+        // Wait up to 110 ms for primary before hedging to fallback
+        val fastResult = withTimeoutOrNull(HEDGE_DELAY_MS) { winner.await() }
+        if (fastResult != null) return fastResult
+        if (primaryDone.get() && winner.isCompleted) return winner.await()
+
+        val fallbackJob = currentScope.launch {
+            val res = queryUpstreamDoh(fallbackDohUrl, query)
+            fallbackDone.set(true)
+            if (res != null && res.size >= 12) {
+                winner.complete(res)
+            } else if (primaryDone.get()) {
+                winner.complete(null)
+            }
+        }
+
+        val finalResult = withTimeoutOrNull(2200L) { winner.await() }
+        if (finalResult != null) {
+            primaryJob.cancel()
+            fallbackJob.cancel()
+        }
+        return finalResult
     }
 
     private fun queryUpstreamWithFallback(query: ByteArray): ByteArray? {
@@ -354,5 +440,6 @@ class LocalDohServer(
     companion object {
         private const val MAX_CACHE_ENTRIES = 4096
         private const val STALE_GRACE_MS = 10 * 60 * 1000L // 10 min SWR grace window
+        private const val HEDGE_DELAY_MS = 110L // Race fallback DoH if primary takes >110 ms
     }
 }

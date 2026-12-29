@@ -98,7 +98,7 @@ data class AppSettings(
     val customProfileArgs: String = "-r 1+s -o 1 -a 1",
     val dohEnabled: Boolean = true,
     val hijackAllDns: Boolean = true,
-    val dnsProviderId: String = DnsProviders.ID_GOOGLE,
+    val dnsProviderId: String = DnsProviders.ID_CLOUDFLARE,
     val customDohUrl: String = "",
     val adBlockEnabled: Boolean = false,
     val customBlockedDomains: Set<String> = emptySet(),
@@ -118,7 +118,14 @@ data class AppSettings(
             "giris.turkiye.gov.tr",
             "tiktok.com",
             "tiktokv.com",
-            "tiktokcdn.com"
+            "tiktokcdn.com",
+            "instagram.com",
+            "cdninstagram.com",
+            "fbcdn.net",
+            "whatsapp.net",
+            "googlevideo.com",
+            "ytimg.com",
+            "ggpht.com"
         )
     }
 }

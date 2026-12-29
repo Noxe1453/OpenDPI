@@ -20,6 +20,7 @@
 #include <sys/resource.h>
 
 #include "hev-main.h"
+#include "hev-direct-udp.h"
 
 #include "hev-jni.h"
 
@@ -56,6 +57,9 @@ static jboolean native_start_service (JNIEnv *env, jobject thiz,
 static jboolean native_stop_service (JNIEnv *env, jobject thiz);
 static jboolean native_is_running (JNIEnv *env, jobject thiz);
 static jlongArray native_get_stats (JNIEnv *env, jobject thiz);
+static void native_configure_direct_udp (JNIEnv *env, jobject thiz,
+                                         jboolean enabled, jint doh_port,
+                                         jboolean hijack_all_dns);
 
 static JNINativeMethod native_methods[] = {
     { "TProxyStartService", "(Ljava/lang/String;I)Z",
@@ -63,6 +67,8 @@ static JNINativeMethod native_methods[] = {
     { "TProxyStopService", "()Z", (void *)native_stop_service },
     { "TProxyIsRunning", "()Z", (void *)native_is_running },
     { "TProxyGetStats", "()[J", (void *)native_get_stats },
+    { "TProxyConfigureDirectUdp", "(ZIZ)V",
+      (void *)native_configure_direct_udp },
 };
 
 static void
@@ -210,6 +216,15 @@ native_get_stats (JNIEnv *env, jobject thiz)
     (*env)->SetLongArrayRegion (env, res, 0, 4, array);
 
     return res;
+}
+
+static void
+native_configure_direct_udp (JNIEnv *env, jobject thiz,
+                             jboolean enabled, jint doh_port,
+                             jboolean hijack_all_dns)
+{
+    hev_direct_udp_configure (enabled == JNI_TRUE ? 1 : 0, (int)doh_port,
+                              hijack_all_dns == JNI_TRUE ? 1 : 0);
 }
 
 #endif /* ANDROID */

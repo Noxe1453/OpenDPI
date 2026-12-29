@@ -201,7 +201,19 @@ class OpenDpiVpnService : VpnService() {
                 ?: throw IllegalStateException("VPN TUN arayüzü oluşturulamadı. VPN izni verilmemiş olabilir.")
             tunInterface = tun
 
-            // 4. Write hev-socks5-tunnel YAML config and start lwIP TUN engine
+            // 4. Write hev-socks5-tunnel YAML config, configure Zero-Hop Direct UDP Fast-Path, and start lwIP TUN engine
+            val profileTokens = DpiProfiles.tokenizeArgs(effectiveArgs)
+            val usesUdpDesync = profileTokens.any { it == "-a" || it == "--udp-fake" }
+            val directUdpEnabled = !usesUdpDesync
+            TunnelNative.TProxyConfigureDirectUdp(
+                enabled = directUdpEnabled,
+                dohPort = dohPort,
+                hijackAllDns = settings.hijackAllDns && settings.dohEnabled
+            )
+            if (directUdpEnabled) {
+                VpnStateManager.log("Direct UDP Fast-Path aktif (Sıfır atlama • Full-Cone NAT • DSCP EF oyun önceliği).")
+            }
+
             val configFile = writeTunnelConfig(socksPort)
             val tunStarted = TunnelNative.TProxyStartService(configFile.absolutePath, tun.fd)
             if (!tunStarted) {
@@ -425,7 +437,7 @@ class OpenDpiVpnService : VpnService() {
             appendLine("  task-stack-size: 86016")
             appendLine("  tcp-buffer-size: 131072")
             appendLine("  udp-recv-buffer-size: 1048576")
-            appendLine("  udp-copy-buffer-nums: 32")
+            appendLine("  udp-copy-buffer-nums: 64")
             appendLine("  connect-timeout: 8000")
             appendLine("  tcp-read-write-timeout: 300000")
             appendLine("  udp-read-write-timeout: 60000")

@@ -815,7 +815,7 @@ ssize_t udp_hook(struct eval *val,
         pair->dp = dp;
     }
     if (!check_round(dp->rounds, r)) {
-        return send(val->fd, buffer, n, 0);
+        return sendto(val->fd, buffer, n, 0, &dst->sa, SA_SIZE(dst));
     }
     LOG(LOG_S, "desync UDP: group=%d, round=%d, fd=%d\n", dp->id, r, val->fd);
     return desync_udp(val->fd, buffer, n, &dst->sa, dp);
