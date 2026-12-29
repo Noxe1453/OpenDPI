@@ -6,6 +6,7 @@ import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -27,10 +28,13 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -127,6 +131,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -246,6 +251,11 @@ fun OpenDpiApp(
     }
 
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { tabs.size })
+
+    // System Back button navigates back to Home (Connect) tab before exiting the app
+    BackHandler(enabled = pagerState.currentPage != 0) {
+        uiScope.launch { pagerState.animateScrollToPage(0) }
+    }
 
     // Quick-action bottom sheets reachable with one thumb from Home
     var showProfileSheet by remember { mutableStateOf(false) }
@@ -813,9 +823,11 @@ private fun ConnectScreen(
         label = "orbAuraAlpha"
     )
 
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 108.dp),
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 14.dp, bottom = navBottom + 136.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
@@ -1216,10 +1228,10 @@ private fun ConnectScreen(
                         modifier = Modifier
                             .size(34.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(palette.bgControl),
+                            .background(palette.accentContainer),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Rounded.Dns, contentDescription = null, tint = palette.statusInfo, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.Dns, contentDescription = null, tint = palette.accentText, modifier = Modifier.size(18.dp))
                     }
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
@@ -1583,7 +1595,7 @@ private fun NetworkBadge(kind: NetworkKind) {
             modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(icon, contentDescription = null, tint = palette.statusInfo, modifier = Modifier.size(13.dp))
+            Icon(icon, contentDescription = null, tint = palette.accentText, modifier = Modifier.size(13.dp))
             Spacer(modifier = Modifier.width(4.dp))
             Text(kind.label, color = palette.textPrimary, style = MaterialTheme.typography.labelSmall)
         }
@@ -1666,9 +1678,11 @@ private fun ProfilesScreen(
         settings.selectedProfileId
     }
 
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 108.dp),
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 14.dp, bottom = navBottom + 136.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
@@ -2213,9 +2227,11 @@ private fun SettingsScreen(
         SplitTunnelMode.INCLUDE_SELECTED -> if (isTr) "${settings.selectedPackages.size} seçili" else "${settings.selectedPackages.size} incl."
     }
 
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 108.dp),
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 14.dp, bottom = navBottom + 136.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
@@ -2327,7 +2343,7 @@ private fun SettingsScreen(
                 // 1. DNS & DoH
                 AccordionRow(
                     icon = Icons.Rounded.Dns,
-                    iconTint = palette.statusInfo,
+                    iconTint = palette.accentText,
                     title = strings.dnsSectionTitle,
                     badge = dnsSummary,
                     expanded = expandedSection == "dns",
@@ -2492,7 +2508,7 @@ private fun SettingsScreen(
                 // 3. Excluded Domains (CDN / Banking Whitelist)
                 AccordionRow(
                     icon = Icons.Rounded.Public,
-                    iconTint = palette.statusSuccess,
+                    iconTint = palette.accentText,
                     title = strings.excludedDomainsTitle,
                     badge = "${settings.excludedDomains.size} ${if (isTr) "site" else "sites"}",
                     expanded = expandedSection == "excluded",
@@ -2699,7 +2715,7 @@ private fun SettingsScreen(
                 // 6. Zero-cost Trusted Wi-Fi Auto-Pause Rules
                 AccordionRow(
                     icon = Icons.Rounded.Wifi,
-                    iconTint = palette.statusInfo,
+                    iconTint = palette.accentText,
                     title = if (isTr) "Güvenilir Wi-Fi (Oto Duraklat)" else "Trusted Wi-Fi (Auto-Pause)",
                     badge = if (settings.trustedWifiEnabled) {
                         "${settings.trustedWifiSsids.size} ${if (isTr) "ağ" else "nets"}"
@@ -2907,7 +2923,7 @@ private fun SettingsScreen(
                         modifier = Modifier
                             .size(34.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(palette.bgControl),
+                            .background(palette.accentContainer),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(Icons.Rounded.Widgets, contentDescription = null, tint = palette.accentText, modifier = Modifier.size(18.dp))
@@ -2939,7 +2955,7 @@ private fun SettingsScreen(
 
                 AccordionRow(
                     icon = Icons.Rounded.Settings,
-                    iconTint = palette.textSecondary,
+                    iconTint = palette.accentText,
                     title = if (isTr) "Sistem, Yedekleme & Kurulum" else "System, Backup & Setup",
                     badge = "v1.0.0",
                     expanded = expandedSection == "system",
@@ -3068,7 +3084,7 @@ private fun AccordionRow(
                 modifier = Modifier
                     .size(34.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(palette.bgControl),
+                    .background(palette.accentContainer),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(18.dp))
@@ -3163,19 +3179,34 @@ private fun LogsScreen(
     val clipboard = LocalClipboardManager.current
     var showDnsMonitor by remember { mutableStateOf(false) }
     var levelFilter by remember { mutableStateOf("ALL") }
+    var logSearch by remember { mutableStateOf("") }
 
-    val filteredLogs = remember(logs, levelFilter) {
-        when (levelFilter) {
+    val filteredLogs = remember(logs, levelFilter, logSearch) {
+        val byLevel = when (levelFilter) {
             "WARN" -> logs.filter { it.level == "WARN" || it.level == "ERROR" }
             "ERROR" -> logs.filter { it.level == "ERROR" }
             else -> logs
         }
+        val q = logSearch.trim()
+        if (q.isEmpty()) byLevel
+        else byLevel.filter {
+            it.message.contains(q, ignoreCase = true) ||
+                it.level.contains(q, ignoreCase = true) ||
+                it.timestamp.contains(q, ignoreCase = true)
+        }
+    }
+
+    val filteredDns = remember(dnsQueries, logSearch) {
+        val q = logSearch.trim()
+        if (q.isEmpty()) dnsQueries
+        else dnsQueries.filter { it.domain.contains(q, ignoreCase = true) }
     }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 106.dp)
+            .navigationBarsPadding()
+            .padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 104.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -3202,7 +3233,7 @@ private fun LogsScreen(
                         },
                         enabled = filteredLogs.isNotEmpty()
                     ) {
-                        Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy", tint = palette.textSecondary)
+                        Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy", tint = palette.accentText)
                     }
                 }
                 IconButton(onClick = { if (showDnsMonitor) onClearDns() else onClear() }) {
@@ -3235,6 +3266,38 @@ private fun LogsScreen(
                 modifier = Modifier.weight(1f)
             )
         }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        // Compact Search Bar (works for both Logs & Live DNS)
+        OutlinedTextField(
+            value = logSearch,
+            onValueChange = { logSearch = it },
+            placeholder = {
+                Text(
+                    text = if (showDnsMonitor) {
+                        if (isTr) "Domain ara (ör. roblox, discord)..." else "Search domain..."
+                    } else {
+                        if (isTr) "Günlükte ara..." else "Search logs..."
+                    },
+                    fontSize = 13.sp,
+                    color = palette.textTertiary
+                )
+            },
+            leadingIcon = {
+                Icon(Icons.Rounded.Search, contentDescription = null, tint = palette.accentText, modifier = Modifier.size(18.dp))
+            },
+            trailingIcon = {
+                if (logSearch.isNotEmpty()) {
+                    IconButton(onClick = { logSearch = "" }) {
+                        Icon(Icons.Rounded.Close, contentDescription = null, tint = palette.textSecondary, modifier = Modifier.size(16.dp))
+                    }
+                }
+            },
+            singleLine = true,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth()
+        )
 
         if (!showDnsMonitor) {
             Spacer(modifier = Modifier.height(8.dp))
@@ -3276,14 +3339,25 @@ private fun LogsScreen(
             shape = RoundedCornerShape(16.dp)
         ) {
             if (showDnsMonitor) {
-                if (dnsQueries.isEmpty()) {
+                if (filteredDns.isEmpty()) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text(
-                            text = if (isTr) "Henüz DNS sorgusu yok. OpenDPI bağlıyken canlı akış burada görünür." else "No DNS queries yet. Live traffic appears here when connected.",
-                            color = palette.textSecondary,
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.padding(24.dp)
-                        )
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(horizontal = 28.dp)
+                        ) {
+                            Icon(Icons.Rounded.Dns, contentDescription = null, tint = palette.textTertiary, modifier = Modifier.size(30.dp))
+                            Text(
+                                text = if (logSearch.isNotBlank()) {
+                                    if (isTr) "\"$logSearch\" için eşleşen DNS sorgusu yok." else "No matching DNS queries for \"$logSearch\"."
+                                } else {
+                                    if (isTr) "Henüz DNS sorgusu yok.\nOpenDPI bağlıyken canlı akış burada görünür." else "No DNS queries yet.\nLive traffic appears here when connected."
+                                },
+                                color = palette.textSecondary,
+                                style = MaterialTheme.typography.bodyMedium,
+                                textAlign = TextAlign.Center
+                            )
+                        }
                     }
                 } else {
                     LazyColumn(
@@ -3291,7 +3365,7 @@ private fun LogsScreen(
                         contentPadding = PaddingValues(12.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        items(dnsQueries.asReversed()) { q ->
+                        items(filteredDns.asReversed()) { q ->
                             val statusColor = when (q.outcome) {
                                 DnsQueryOutcome.BLOCKED -> palette.statusError
                                 DnsQueryOutcome.CACHED -> palette.statusInfo
@@ -3310,7 +3384,7 @@ private fun LogsScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(palette.bgSurface)
+                                    .background(palette.bgControl)
                                     .padding(horizontal = 10.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -3335,7 +3409,7 @@ private fun LogsScreen(
                                     Icon(
                                         Icons.Rounded.Public,
                                         contentDescription = if (isTr) "DPI Muafiyeti" else "Whitelist",
-                                        tint = if (isAlreadyExcluded) palette.statusSuccess else palette.textTertiary,
+                                        tint = if (isAlreadyExcluded) palette.accentText else palette.textTertiary,
                                         modifier = Modifier.size(17.dp)
                                     )
                                 }
@@ -3357,27 +3431,82 @@ private fun LogsScreen(
             } else {
                 if (filteredLogs.isEmpty()) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text(strings.logsEmpty, color = palette.textSecondary, style = MaterialTheme.typography.bodyMedium)
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(horizontal = 28.dp)
+                        ) {
+                            Icon(Icons.Rounded.Terminal, contentDescription = null, tint = palette.textTertiary, modifier = Modifier.size(30.dp))
+                            Text(
+                                text = if (logSearch.isNotBlank()) {
+                                    if (isTr) "\"$logSearch\" ile eşleşen kayıt bulunamadı." else "No logs matching \"$logSearch\"."
+                                } else strings.logsEmpty,
+                                color = palette.textSecondary,
+                                style = MaterialTheme.typography.bodyMedium,
+                                textAlign = TextAlign.Center
+                            )
+                        }
                     }
                 } else {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        contentPadding = PaddingValues(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         items(filteredLogs.asReversed()) { entry ->
-                            val levelColor = when (entry.level) {
-                                "ERROR" -> palette.statusError
-                                "WARN" -> palette.statusWarning
-                                else -> palette.statusSuccess
+                            val msgLower = entry.message.lowercase(Locale.US)
+                            val (badgeLabel, badgeColor, textColor) = when {
+                                entry.level == "ERROR" -> Triple("HATA", palette.statusError, Color(0xFFFF9A94))
+                                entry.level == "WARN" -> Triple("UYARI", palette.statusWarning, Color(0xFFFFD38C))
+                                msgLower.contains("direct udp") || msgLower.contains("aktif") || msgLower.contains("tamamlandı") ->
+                                    Triple("OK", palette.statusSuccess, Color(0xFFF5F5F7))
+                                msgLower.contains("dns") || msgLower.contains("doh") || msgLower.contains("wi-fi") || msgLower.contains("ağ") || msgLower.contains("tetikleyici") ->
+                                    Triple("AĞ", palette.statusInfo, Color(0xFFD6F1FF))
+                                msgLower.contains("profil") || msgLower.contains("byedpi") ->
+                                    Triple("MOTOR", palette.accentText, Color(0xFFF5F5F7))
+                                else -> Triple("BİLGİ", palette.textSecondary, Color(0xFFE5E5EA))
                             }
-                            Text(
-                                text = "[${entry.timestamp}] [${entry.level}] ${entry.message}",
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 11.5.sp,
-                                lineHeight = 16.sp,
-                                color = levelColor
-                            )
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color(0xFF0A0A0D))
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Surface(
+                                        color = badgeColor.copy(alpha = 0.16f),
+                                        shape = RoundedCornerShape(6.dp),
+                                        border = BorderStroke(0.5.dp, badgeColor.copy(alpha = 0.45f))
+                                    ) {
+                                        Text(
+                                            text = badgeLabel,
+                                            color = badgeColor,
+                                            fontSize = 9.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = 0.5.sp,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = entry.timestamp,
+                                        color = palette.textTertiary,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 10.5.sp
+                                    )
+                                }
+                                Text(
+                                    text = entry.message,
+                                    color = textColor,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 11.5.sp,
+                                    lineHeight = 16.sp
+                                )
+                            }
                         }
                     }
                 }
