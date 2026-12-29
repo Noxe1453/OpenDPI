@@ -1,5 +1,8 @@
 # Değişiklik Günlüğü (Changelog)
 
+## v1.3.0
+- **İlk Açılış Kurulum Sihirbazı (Onboarding):** Yeni kullanıcıları 3 adımda (Hoş geldin + Dil seçimi → Arka plan pil koruması → Ağ için en iyi profili otomatik test et ve başlat) yönlendiren karşılama ekranı ve Ayarlar'dan tekrar açma seçeneği.
+
 ## v1.2.0
 - **Sıfır Hız Kayıplı DNS Reklam & İzleyici Engelleyici:** Cihaz içi <0.1 ms NXDOMAIN reklam/tracker engelleme, canlı sayaç ve özel engellenen alan adı ekleme.
 - **Hariç Tutulan Siteler (DPI Bypass Muafiyeti):** `turkiye.gov.tr`, banka siteleri ve güvenilir domainleri `-H <dosya> -A n` ile DPI müdahalesinden muaf tutma.

@@ -41,6 +41,7 @@ class PreferencesRepository(private val context: Context) {
         val AUTO_START_ON_BOOT = booleanPreferencesKey("auto_start_on_boot")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val APP_LANGUAGE = stringPreferencesKey("app_language")
+        val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
     }
 
     val settingsFlow: Flow<AppSettings> = context.dataStore.data.map { prefs ->
@@ -73,7 +74,8 @@ class PreferencesRepository(private val context: Context) {
             ipv6Enabled = prefs[Keys.IPV6_ENABLED] ?: false,
             autoStartOnBoot = prefs[Keys.AUTO_START_ON_BOOT] ?: false,
             themeMode = themeMode,
-            appLanguage = language
+            appLanguage = language,
+            onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false
         )
     }
 
@@ -183,6 +185,10 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setAppLanguage(language: AppLanguage) {
         context.dataStore.edit { it[Keys.APP_LANGUAGE] = language.name }
+    }
+
+    suspend fun setOnboardingCompleted(completed: Boolean) {
+        context.dataStore.edit { it[Keys.ONBOARDING_COMPLETED] = completed }
     }
 
     suspend fun applyImportedSettings(imported: AppSettings) {

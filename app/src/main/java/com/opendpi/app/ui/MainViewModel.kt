@@ -54,8 +54,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val settings: StateFlow<AppSettings> = repo.settingsFlow.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
-        initialValue = AppSettings()
+        initialValue = AppSettings(onboardingCompleted = true)
     )
+
+    private val _settingsLoaded = MutableStateFlow(false)
+    val settingsLoaded: StateFlow<Boolean> = _settingsLoaded.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            repo.getCurrentSettings()
+            _settingsLoaded.value = true
+        }
+    }
 
     val vpnState: StateFlow<VpnRuntimeState> = VpnStateManager.state
     val logs: StateFlow<List<LogEntry>> = VpnStateManager.logs
@@ -280,6 +290,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setAppLanguage(language: AppLanguage) {
         viewModelScope.launch {
             repo.setAppLanguage(language)
+        }
+    }
+
+    fun setOnboardingCompleted(completed: Boolean) {
+        viewModelScope.launch {
+            repo.setOnboardingCompleted(completed)
         }
     }
 

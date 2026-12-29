@@ -131,9 +131,11 @@ private data class NavTab(val label: String, val icon: ImageVector)
 @Composable
 fun OpenDpiApp(
     viewModel: MainViewModel,
-    onToggleVpn: () -> Unit
+    onToggleVpn: () -> Unit,
+    onStartVpn: () -> Unit = onToggleVpn
 ) {
     val settings by viewModel.settings.collectAsState()
+    val settingsLoaded by viewModel.settingsLoaded.collectAsState()
     val vpnState by viewModel.vpnState.collectAsState()
     val logs by viewModel.logs.collectAsState()
     val testResults by viewModel.testResults.collectAsState()
@@ -150,6 +152,35 @@ fun OpenDpiApp(
     val statusBanner by viewModel.statusBanner.collectAsState()
 
     val palette = LocalOpenDpiPalette.current
+
+    if (!settingsLoaded) {
+        Box(modifier = Modifier.fillMaxSize().background(palette.background))
+        return
+    }
+
+    if (!settings.onboardingCompleted) {
+        OnboardingScreen(
+            settings = settings,
+            batteryExempt = batteryExempt,
+            testResults = testResults,
+            isTestingProfiles = isTesting,
+            onLanguageChange = viewModel::setAppLanguage,
+            onRunAutoTest = viewModel::runProfileAutoTest,
+            onSelectProfile = viewModel::selectProfile,
+            onFinish = { startImmediately ->
+                val best = testResults.firstOrNull { !it.isTesting && it.passedCount > 0 }
+                if (best != null) {
+                    viewModel.selectProfile(best.profileId)
+                }
+                viewModel.setOnboardingCompleted(true)
+                if (startImmediately) {
+                    onStartVpn()
+                }
+            }
+        )
+        return
+    }
+
     val strings = remember(settings.appLanguage) { StringsProvider.forLanguage(settings.appLanguage) }
     val snackbarHostState = remember { SnackbarHostState() }
     val uiScope = rememberCoroutineScope()
@@ -255,6 +286,7 @@ fun OpenDpiApp(
                     onClearSelectedApps = viewModel::clearSelectedApps,
                     onIpv6Toggle = viewModel::setIpv6Enabled,
                     onAutoStartToggle = viewModel::setAutoStartOnBoot,
+                    onReopenOnboarding = { viewModel.setOnboardingCompleted(false) },
                     onExportConfig = {
                         val json = viewModel.exportConfigJson()
                         uiScope.launch { snackbarHostState.showSnackbar("JSON panoya kopyalandı.") }
@@ -1127,6 +1159,7 @@ private fun SettingsScreen(
     onClearSelectedApps: () -> Unit,
     onIpv6Toggle: (Boolean) -> Unit,
     onAutoStartToggle: (Boolean) -> Unit,
+    onReopenOnboarding: () -> Unit,
     onExportConfig: () -> String,
     onImportConfig: (String) -> Unit
 ) {
@@ -1666,6 +1699,17 @@ private fun SettingsScreen(
                     checked = settings.autoStartOnBoot,
                     onCheckedChange = onAutoStartToggle
                 )
+                HorizontalDivider(color = palette.borderSubtle, modifier = Modifier.padding(vertical = 8.dp))
+                OutlinedButton(
+                    onClick = onReopenOnboarding,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text(
+                        if (settings.appLanguage == AppLanguage.TR) "Kurulum Sihirbazını Tekrar Aç"
+                        else "Re-open Setup Wizard"
+                    )
+                }
             }
         }
     }

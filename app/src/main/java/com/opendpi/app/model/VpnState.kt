@@ -100,7 +100,8 @@ data class AppSettings(
     val ipv6Enabled: Boolean = false,
     val autoStartOnBoot: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.DARK,
-    val appLanguage: AppLanguage = AppLanguage.TR
+    val appLanguage: AppLanguage = AppLanguage.TR,
+    val onboardingCompleted: Boolean = false
 ) {
     companion object {
         val DEFAULT_EXCLUDED_DOMAINS: Set<String> = setOf(

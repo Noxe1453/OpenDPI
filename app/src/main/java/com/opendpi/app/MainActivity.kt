@@ -53,7 +53,8 @@ class MainActivity : ComponentActivity() {
             OpenDpiTheme(themeMode = settings.themeMode) {
                 OpenDpiApp(
                     viewModel = viewModel,
-                    onToggleVpn = { toggleVpn() }
+                    onToggleVpn = { toggleVpn() },
+                    onStartVpn = { startVpnWithPermissionCheck() }
                 )
             }
         }
