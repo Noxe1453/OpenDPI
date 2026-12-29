@@ -1,24 +1,19 @@
-# Değişiklik Günlüğü (Changelog)
-
-## v1.3.0
-- **İlk Açılış Kurulum Sihirbazı (Onboarding):** Yeni kullanıcıları 3 adımda (Hoş geldin + Dil seçimi → Arka plan pil koruması → Ağ için en iyi profili otomatik test et ve başlat) yönlendiren karşılama ekranı ve Ayarlar'dan tekrar açma seçeneği.
-
-## v1.2.0
-- **Sıfır Hız Kayıplı DNS Reklam & İzleyici Engelleyici:** Cihaz içi <0.1 ms NXDOMAIN reklam/tracker engelleme, canlı sayaç ve özel engellenen alan adı ekleme.
-- **Hariç Tutulan Siteler (DPI Bypass Muafiyeti):** `turkiye.gov.tr`, banka siteleri ve güvenilir domainleri `-H <dosya> -A n` ile DPI müdahalesinden muaf tutma.
-- **Önce / Sonra Ping & Erişim Kıyaslama:** Tek tıkla Doğrudan (Kapalı) vs OpenDPI (Açık) yan yana ms ve erişim karşılaştırması.
-- **Android Ana Ekran Widget'ı:** Uygulamayı açmadan doğrudan ana ekrandan tek dokunuşla aç/kapat.
-- **Koyu / Açık / Sistem Teması + Türkçe / English Dil Desteği.**
-- **Kalıcı Release İmzalama Desteği:** `keystore.properties` tabanlı kalıcı release APK imzalama (sürüm yükseltmelerinde silmeden güncelleme).
-
-## v1.1.0
-- **Wi-Fi / Mobil Veri Otomatik Profil Geçişi:** Ev Wi-Fi'si ve mobil veri (4.5G/5G) için ayrı DPI profilleri tanımlama ve ağ değiştiğinde kesintisiz otomatik geçiş + DoH HTTP/2 bağlantı tazeleme.
-- **Canlı Erişim & Ping Testi:** Ana ekrandan Discord, Roblox, YouTube, Wikipedia, Cloudflare ve özel girilen siteleri aktif OpenDPI tüneli üzerinden gerçek zamanlı ms ölçümüyle test etme.
-- **Özel DoH Sunucusu & En Hızlı DNS Testi:** NextDNS / ControlD / Mullvad gibi özel HTTPS DNS URL desteği ve tek tuşla tüm DoH sağlayıcılarının ms karşılaştırması.
-- **Pil Optimizasyonu Koruması & Watchdog:** MIUI / OneUI gibi sistemlerin arka planda bağlantıyı kesmemesi için tek tıkla pil istisnası yönlendirmesi ve otomatik motor kurtarma.
-- **Gelişmiş Uygulama Seçici (Split Tunneling):** Gerçek uygulama ikonları, tüm yüklü uygulamalar, sistem uygulaması filtresi ve tek tıkla `+ Discord/Roblox` seçimi.
-- **Yapılandırma Paylaşımı (JSON İçe / Dışa Aktar):** Çalışan profil ve DNS yapılandırmasını panoya kopyalama / yapıştırma.
-- **GitHub Actions CI:** Otomatik test ve APK derleme iş akışı.
+# Changelog
 
 ## v1.0.0
-- İlk sürüm: Native `hev-socks5-tunnel` + `byedpi` (`ciadpi`) DPI bypass motorları, 1 ms düşük gecikmeli split, yerel önbellekli DoH sunucusu, hazır İSS profilleri, otomatik profil bulucu ve Quick Settings Tile.
+
+### Ağ & Performans Motoru
+- **Zero-Hop Direct UDP Fast-Path (`hev-direct-udp.c`):** Oyun, ses ve HTTP/3 QUIC trafiği için SOCKS5/loopback baypası, gerçek Full-Cone NAT (`sendto`/`recvfrom`) ve DSCP EF (`0xB8`) Wi-Fi WMM oyun önceliği.
+- **Native C ByeDPI (`ciadpi` v17.3) + `hev-socks5-tunnel` (lwIP):** `arm64-v8a`, `armeabi-v7a`, `x86_64`, 16 KB page-size uyumlu, `-10` yüksek iş parçacığı önceliği, `1420` MTU ve düşük jitter `TUN_READ_BATCH = 8`.
+- **Optimize DoH DNS Sunucusu:** `1.1.1.1` İstanbul Edge varsayılanı, `110 ms` Hedged Dual-Race yedekleme, Singleflight tekilleştirme, 4096 girdili SWR bellek önbelleği, açılış ön-ısıtması ve `<0.1 ms` yerel reklam/izleyici engelleyici.
+- **5 Sadeleştirilmiş DPI Profili + Özel Profil Parametre Oluşturucu:** Tüm profiller TikTok/Instagram uyumlu TCP SNI bölme (`-s 1+s`) ile başlar; Instagram, TikTok, YouTube medya CDN'leri ve e-Devlet varsayılan muafiyet listesinde yer alır.
+
+### Arayüz & Ergonomi
+- **Tam `#000000` AMOLED + 5 Renk Paleti** (*Zümrüt, Kobalt, Mor, Kehribar, Titanyum*) ve kalibre edilmiş **Stealth Delta** Adaptive Launcher ikonu.
+- **Tek El Ergonomisi:** Sekmeler arası kaydırma (`HorizontalPager`), Android geri tuşuyla ana ekrana dönüş, ana ekrandan Profil/DNS bottom sheet'leri, **Standart / Oyun / Reklamsız** tek tık modları, akordeon Ayarlar ve aranabilir Split Tunnel uygulama seçici.
+- **Canlı Telemetri & Tanılama:** Canlı ping rozeti, uygulama içi GPU önbellekli AMOLED Ping/Hız grafiği, Önce/Sonra erişim testi, canlı DNS monitörü (tek tık Engelle/Muafiyet) ve aranabilir renkli Motor Günlüğü.
+
+### Otomasyon & Sistem Entegrasyonu
+- **Akıllı Uygulama Tetikleyici (`UsageStatsManager`):** Seçili uygulama (Roblox/Discord) açılınca otomatik başlatma ve isteğe bağlı çıkınca durdurma.
+- **Güvenilir Wi-Fi (Oto Duraklat):** Ek arka plan servisi olmadan `NetworkCallback` üzerinden seçili Wi-Fi ağlarında otomatik duraklatma.
+- **Sistem Kısayolları:** Çevrimdışı QR & JSON ayar paylaşımı, statik Android App Shortcuts, isteğe bağlı Stealth Delta AMOLED Widget, Quick Settings Tile, Doze/ekran uyanışı soket tazeleme ve Always-On VPN kısayolu.

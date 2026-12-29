@@ -1656,6 +1656,7 @@ private fun TrafficColumn(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ProfilesScreen(
     strings: AppStrings,
@@ -1850,6 +1851,23 @@ private fun ProfilesScreen(
                         }
 
                         if (profile.isCustom && selected) {
+                            val isTr = settings.appLanguage == AppLanguage.TR
+                            val parsedTokens = remember(customDraft) { DpiProfiles.tokenizeArgs(customDraft) }
+                            val usesUdpFake = remember(parsedTokens) {
+                                parsedTokens.any { it == "-a" || it == "--udp-fake" }
+                            }
+                            val quickFlags = remember(isTr) {
+                                listOf(
+                                    "+ SNI" to "-s 1+s",
+                                    "+ OOB" to "-o 1",
+                                    "+ TLS Rec" to "-r 1+s",
+                                    "+ Disorder" to "-d 1",
+                                    "+ Fake TTL" to "-f -1 -t 5",
+                                    "+ Host" to "-M h,d,r",
+                                    (if (isTr) "+ Yedek" else "+ Auto") to "-A t,r,s"
+                                )
+                            }
+
                             Spacer(modifier = Modifier.height(10.dp))
                             OutlinedTextField(
                                 value = customDraft,
@@ -1862,12 +1880,51 @@ private fun ProfilesScreen(
                                 maxLines = 4
                             )
                             Spacer(modifier = Modifier.height(8.dp))
-                            OutlinedButton(
-                                onClick = { onUpdateCustomArgs(customDraft.trim()) },
-                                modifier = Modifier.align(Alignment.End),
-                                shape = RoundedCornerShape(10.dp)
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                Text(strings.saveParams)
+                                quickFlags.forEach { (label, flag) ->
+                                    FilterChip(
+                                        selected = customDraft.contains(flag),
+                                        onClick = {
+                                            customDraft = if (customDraft.isBlank()) flag
+                                            else "${customDraft.trim()} $flag"
+                                        },
+                                        label = { Text(label, fontSize = 11.5.sp) }
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = if (usesUdpFake) {
+                                        if (isTr) "Direct UDP: Kapalı (-a)" else "Direct UDP: Off (-a)"
+                                    } else {
+                                        if (isTr) "Direct UDP: Aktif (Oyun hızlı)" else "Direct UDP: Active"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (usesUdpFake) palette.statusWarning else palette.statusSuccess
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    TextButton(
+                                        onClick = { customDraft = "-s 1+s -o 1" },
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                    ) {
+                                        Text(if (isTr) "Sıfırla" else "Reset", fontSize = 12.sp)
+                                    }
+                                    OutlinedButton(
+                                        onClick = { onUpdateCustomArgs(customDraft.trim()) },
+                                        enabled = customDraft.trim().isNotEmpty(),
+                                        shape = RoundedCornerShape(10.dp)
+                                    ) {
+                                        Text(strings.saveParams)
+                                    }
+                                }
                             }
                         }
                     }
