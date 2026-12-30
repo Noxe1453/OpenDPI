@@ -42,6 +42,7 @@ def run_linux_webkit(url: str) -> bool:
     icon_path = ASSETS_DIR / "opendpi_icon.png"
     if icon_path.is_file():
         try:
+            Gtk.Window.set_default_icon_from_file(str(icon_path))
             win.set_icon_from_file(str(icon_path))
         except Exception:
             pass

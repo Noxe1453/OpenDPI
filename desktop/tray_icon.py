@@ -280,9 +280,11 @@ class LinuxSniTray:
         if prop_name == "WindowId":
             return GLib.Variant("i", 0)
         if prop_name == "IconName":
-            return GLib.Variant("s", "opendpi_icon")
+            # Empty IconName forces Cinnamon/KDE/GNOME SNI panels to render our crisp IconPixmap
+            # directly instead of falling back to a missing-icon warning triangle!
+            return GLib.Variant("s", "" if self._icon_pixmap else "opendpi")
         if prop_name == "IconThemePath":
-            return GLib.Variant("s", str(self.assets_dir))
+            return GLib.Variant("s", "" if self._icon_pixmap else str(self.assets_dir))
         if prop_name == "IconPixmap":
             return GLib.Variant("a(iiay)", self._icon_pixmap)
         if prop_name in ("OverlayIconName", "AttentionIconName"):
@@ -293,7 +295,7 @@ class LinuxSniTray:
             return GLib.Variant("o", "/MenuBar")
         if prop_name == "ToolTip":
             title, body = self._tooltip_strings()
-            return GLib.Variant("(sa(iiay)ss)", ("opendpi_icon", [], title, body))
+            return GLib.Variant("(sa(iiay)ss)", ("", self._icon_pixmap, title, body))
         return None
 
     def _on_sni_call(self, _conn, _sender, _path, _iface, method, _params, invocation):

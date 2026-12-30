@@ -228,10 +228,18 @@ def get_running_processes_blob() -> str:
 
 
 def ensure_linux_desktop_entry(base_dir: Path) -> None:
-    """Ensures ~/.local/share/applications/opendpi-desktop.desktop exists so the taskbar shows OpenDPI with its Stealth Delta logo."""
+    """Ensures ~/.local/share/applications/opendpi-desktop.desktop and XDG hicolor icon exist."""
     if not IS_LINUX:
         return
     try:
+        icon_src = base_dir / "assets" / "opendpi_icon.png"
+        if icon_src.is_file():
+            for size in ("48x48", "192x192"):
+                dst = Path.home() / ".local" / "share" / "icons" / "hicolor" / size / "apps" / "opendpi.png"
+                if not dst.exists():
+                    dst.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(icon_src, dst)
+
         apps_dir = Path.home() / ".local" / "share" / "applications"
         apps_dir.mkdir(parents=True, exist_ok=True)
         entry = apps_dir / "opendpi-desktop.desktop"
@@ -242,7 +250,7 @@ def ensure_linux_desktop_entry(base_dir: Path) -> None:
             "GenericName=DPI Bypass\n"
             "Comment=AMOLED Local DPI Bypass (Zero Speed Loss)\n"
             f"Exec={base_dir / 'run.sh'}\n"
-            f"Icon={base_dir / 'assets' / 'opendpi_icon.png'}\n"
+            f"Icon={icon_src}\n"
             "Terminal=false\n"
             "Categories=Network;Utility;\n"
             "StartupNotify=true\n"
