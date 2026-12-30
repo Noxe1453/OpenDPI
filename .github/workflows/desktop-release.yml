@@ -95,3 +95,26 @@ jobs:
           path: |
             OpenDPI-Desktop-1.0.0.exe
             OpenDPI-Desktop-Windows-x64.zip
+
+  publish-release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [ build-android, build-linux, build-windows ]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            release-assets/OpenDPI-1.0.0.apk
+            release-assets/OpenDPI-1.0.0-amd64.deb
+            release-assets/OpenDPI-Desktop-Linux-x64.tar.gz
+            release-assets/OpenDPI-Desktop-1.0.0.exe
+            release-assets/OpenDPI-Desktop-Windows-x64.zip

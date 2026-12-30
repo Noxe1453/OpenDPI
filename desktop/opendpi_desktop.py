@@ -740,9 +740,17 @@ class OpenDpiDesktopEngine:
                 "splitTunnelMode": "ALL_APPS",
                 "selectedPackages": [],
                 "ipv6Enabled": False,
+                "lanShareEnabled": s.get("lanShareEnabled", False),
+                "autoAdaptNetwork": s.get("autoAdaptNetwork", False),
                 "autoStartOnBoot": s["autoStartOnBoot"],
                 "themeMode": s["themeMode"],
-                "accentSkin": s["accentSkin"],
+                "accentSkin": {
+                    "EMERALD": "EMERALD",
+                    "ELECTRIC_BLUE": "COBALT",
+                    "HYPER_VIOLET": "VIOLET",
+                    "SOLAR_AMBER": "AMBER",
+                    "CRIMSON_PULSE": "TITANIUM",
+                }.get(s["accentSkin"], "EMERALD"),
                 "appLanguage": s["appLanguage"],
             }
             if compact:
@@ -789,8 +797,23 @@ class OpenDpiDesktopEngine:
             patch["excludedDomains"] = [
                 n for x in parsed["excludedDomains"] if (n := normalize_domain(str(x)))
             ]
+        if "lanShareEnabled" in parsed:
+            patch["lanShareEnabled"] = bool(parsed["lanShareEnabled"])
+        if "autoAdaptNetwork" in parsed:
+            patch["autoAdaptNetwork"] = bool(parsed["autoAdaptNetwork"])
         if "accentSkin" in parsed:
-            patch["accentSkin"] = str(parsed["accentSkin"])
+            skin_map = {
+                "EMERALD": "EMERALD",
+                "COBALT": "ELECTRIC_BLUE",
+                "ELECTRIC_BLUE": "ELECTRIC_BLUE",
+                "VIOLET": "HYPER_VIOLET",
+                "HYPER_VIOLET": "HYPER_VIOLET",
+                "AMBER": "SOLAR_AMBER",
+                "SOLAR_AMBER": "SOLAR_AMBER",
+                "TITANIUM": "EMERALD",
+                "CRIMSON_PULSE": "CRIMSON_PULSE",
+            }
+            patch["accentSkin"] = skin_map.get(str(parsed["accentSkin"]).upper(), "EMERALD")
         if "themeMode" in parsed and parsed["themeMode"] in ("DARK", "LIGHT"):
             patch["themeMode"] = parsed["themeMode"]
         if "appLanguage" in parsed and parsed["appLanguage"] in ("TR", "EN"):

@@ -32,6 +32,8 @@ object ConfigSerializer {
         sb.appendLine("""  "splitTunnelMode": "${settings.splitTunnelMode.name}",""")
         sb.appendLine("""  "selectedPackages": [${formatArray(settings.selectedPackages)}],""")
         sb.appendLine("""  "ipv6Enabled": ${settings.ipv6Enabled},""")
+        sb.appendLine("""  "lanShareEnabled": ${settings.lanShareEnabled},""")
+        sb.appendLine("""  "autoAdaptNetwork": ${settings.autoAdaptNetwork},""")
         sb.appendLine("""  "autoStartOnBoot": ${settings.autoStartOnBoot},""")
         sb.appendLine("""  "themeMode": "${settings.themeMode.name}",""")
         sb.appendLine("""  "accentSkin": "${settings.accentSkin.name}",""")
@@ -90,7 +92,15 @@ object ConfigSerializer {
             ?: ThemeMode.DARK
 
         val accentSkin = extractString(trimmed, "accentSkin")
-            ?.let { runCatching { AccentSkin.valueOf(it) }.getOrNull() }
+            ?.let { raw ->
+                when (raw.uppercase()) {
+                    "ELECTRIC_BLUE", "COBALT" -> AccentSkin.COBALT
+                    "HYPER_VIOLET", "VIOLET" -> AccentSkin.VIOLET
+                    "SOLAR_AMBER", "AMBER" -> AccentSkin.AMBER
+                    "TITANIUM", "CRIMSON_PULSE" -> AccentSkin.TITANIUM
+                    else -> runCatching { AccentSkin.valueOf(raw) }.getOrNull()
+                }
+            }
             ?: AccentSkin.EMERALD
 
         val appLanguage = extractString(trimmed, "appLanguage")
@@ -115,6 +125,8 @@ object ConfigSerializer {
             splitTunnelMode = splitMode,
             selectedPackages = extractStringArrayOrNull(trimmed, "selectedPackages") ?: emptySet(),
             ipv6Enabled = extractBoolean(trimmed, "ipv6Enabled") ?: false,
+            lanShareEnabled = extractBoolean(trimmed, "lanShareEnabled") ?: false,
+            autoAdaptNetwork = extractBoolean(trimmed, "autoAdaptNetwork") ?: false,
             autoStartOnBoot = extractBoolean(trimmed, "autoStartOnBoot") ?: false,
             themeMode = themeMode,
             accentSkin = accentSkin,

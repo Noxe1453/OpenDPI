@@ -284,6 +284,8 @@ class PreferencesRepository(private val context: Context) {
             prefs[Keys.SPLIT_TUNNEL_MODE] = imported.splitTunnelMode.name
             prefs[Keys.SELECTED_PACKAGES] = imported.selectedPackages
             prefs[Keys.IPV6_ENABLED] = imported.ipv6Enabled
+            prefs[Keys.LAN_SHARE_ENABLED] = imported.lanShareEnabled
+            prefs[Keys.AUTO_ADAPT_NETWORK] = imported.autoAdaptNetwork
             prefs[Keys.AUTO_START_ON_BOOT] = imported.autoStartOnBoot
             prefs[Keys.THEME_MODE] = imported.themeMode.name
             prefs[Keys.ACCENT_SKIN] = imported.accentSkin.name

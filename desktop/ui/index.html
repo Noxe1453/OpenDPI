@@ -693,7 +693,7 @@
           <button class="seg-btn" id="diagModeJitter" onclick="setDiagMode('jitter')" data-i18n="diagJitter">Jitter / Kayıp</button>
         </div>
         <div class="input-row" id="diagCustomRow">
-          <input class="inp" id="inpCustomSite" placeholder="Özel site ekle (örn. x.com)" />
+          <input class="inp" id="inpCustomSite" placeholder="Özel site ekle (örn. x.com)" onkeydown="if(event.key==='Enter')runDiag()" />
           <button class="btn primary" id="btnRunDiag" onclick="runDiag()" data-i18n="runTest">Test Et</button>
         </div>
         <div id="diagCompareBar" style="display:none;margin-top:10px">
@@ -790,7 +790,7 @@
         </div>
         <div id="dnsProviderList" style="margin-top:8px;display:flex;flex-direction:column;gap:6px"></div>
         <div class="input-row" id="customDohRow" style="display:none">
-          <input class="inp" id="inpCustomDoh" placeholder="https://dns.example.com/dns-query" />
+          <input class="inp" id="inpCustomDoh" placeholder="https://dns.example.com/dns-query" onkeydown="if(event.key==='Enter')saveCustomDoh()" />
           <button class="btn soft sm" onclick="saveCustomDoh()" data-i18n="save">Kaydet</button>
         </div>
         <div style="margin-top:10px">
@@ -821,7 +821,7 @@
           </label>
         </div>
         <div class="input-row">
-          <input class="inp" id="inpBlockDomain" placeholder="Engellenecek alan adı (örn. ads.example.com)" />
+          <input class="inp" id="inpBlockDomain" placeholder="Engellenecek alan adı (örn. ads.example.com)" onkeydown="if(event.key==='Enter')addBlockedDomain()" />
           <button class="btn soft sm" onclick="addBlockedDomain()" data-i18n="add">Ekle</button>
         </div>
         <div class="chips" id="blockedChips"></div>
@@ -840,7 +840,7 @@
       <div class="acc-body">
         <div class="card-sub" style="margin-top:6px" data-i18n="excludedSub">Bu siteler DPI parçalamasına uğramadan doğrudan geçer (e-Devlet, TikTok, Instagram).</div>
         <div class="input-row">
-          <input class="inp" id="inpExcludeDomain" placeholder="örn. turkiye.gov.tr" />
+          <input class="inp" id="inpExcludeDomain" placeholder="örn. turkiye.gov.tr" onkeydown="if(event.key==='Enter')addExcludedDomain()" />
           <button class="btn soft sm" onclick="addExcludedDomain()" data-i18n="add">Ekle</button>
         </div>
         <div class="chips" id="excludedChips"></div>
@@ -878,7 +878,7 @@
           </label>
         </div>
         <div class="input-row">
-          <input class="inp" id="inpTriggerProc" placeholder="Süreç adı (örn. discord, roblox, sober)" />
+          <input class="inp" id="inpTriggerProc" placeholder="Süreç adı (örn. discord, roblox, sober)" onkeydown="if(event.key==='Enter')addTriggerProc()" />
           <button class="btn soft sm" onclick="addTriggerProc()" data-i18n="add">Ekle</button>
         </div>
         <div class="chips" id="triggerChips"></div>
@@ -909,7 +909,7 @@
           <button class="btn soft sm" style="width:100%" onclick="addCurrentWifi()" data-i18n="addCurWifi">+ Mevcut Wi-Fi Ağını Ekle</button>
         </div>
         <div class="input-row">
-          <input class="inp" id="inpWifiSsid" placeholder="Wi-Fi ağ adı (SSID)" />
+          <input class="inp" id="inpWifiSsid" placeholder="Wi-Fi ağ adı (SSID)" onkeydown="if(event.key==='Enter')addManualWifi()" />
           <button class="btn soft sm" onclick="addManualWifi()" data-i18n="add">Ekle</button>
         </div>
         <div class="chips" id="wifiChips"></div>
@@ -1017,6 +1017,9 @@
         <button class="btn soft sm" onclick="openQrModal()" data-i18n="btnQr">QR Göster</button>
         <button class="btn sm" onclick="exportConfig()" data-i18n="btnExport">Dışa Aktar</button>
         <button class="btn sm" onclick="openImportModal()" data-i18n="btnImport">İçe Aktar</button>
+      </div>
+      <div style="margin-top:10px">
+        <button class="btn danger sm" style="width:100%" onclick="quitApp()" data-i18n="btnQuit">OpenDPI'dan Tamamen Çık</button>
       </div>
     </div>
   </section>
@@ -1145,7 +1148,7 @@ const I18N = {
     sysBackup: "Sistem & Yedekleme", bootAuto: "Bilgisayar Açılışında Otomatik Başlat",
     bootAutoSub: "Linux Autostart / Windows Başlangıç kaydı",
     listenPort: "Yerel Proxy Portu (SOCKS5 + HTTP)",
-    btnQr: "QR Göster", btnExport: "Dışa Aktar", btnImport: "İçe Aktar",
+    btnQr: "QR Göster", btnExport: "Dışa Aktar", btnImport: "İçe Aktar", btnQuit: "OpenDPI'dan Tamamen Çık",
     tabEngineLog: "Motor Günlüğü", tabLiveDns: "Canlı DNS",
     fltAll: "Tümü", fltWarn: "Uyarı", fltErr: "Hata", clear: "Temizle",
     emptyLogTitle: "Henüz kayıt yok", emptyLogSub: "OpenDPI başlatıldığında motor olayları burada renkli kartlar halinde görünür.",
@@ -1202,7 +1205,7 @@ const I18N = {
     sysBackup: "System & Backup", bootAuto: "Auto-Start on System Boot",
     bootAutoSub: "Linux Autostart / Windows Startup Registry",
     listenPort: "Local Proxy Port (SOCKS5 + HTTP)",
-    btnQr: "Show QR", btnExport: "Export", btnImport: "Import",
+    btnQr: "Show QR", btnExport: "Export", btnImport: "Import", btnQuit: "Quit OpenDPI Completely",
     tabEngineLog: "Engine Logs", tabLiveDns: "Live DNS",
     fltAll: "All", fltWarn: "Warn", fltErr: "Error", clear: "Clear",
     emptyLogTitle: "No logs yet", emptyLogSub: "Start OpenDPI to inspect real-time engine events here.",
@@ -1225,6 +1228,11 @@ let DIAG_MODE = "live";
 let CUSTOM_ARGS_DIRTY = false;
 let CUSTOM_DOH_DIRTY = false;
 let PORT_DIRTY = false;
+let _lastProfilesKey = "";
+let _lastSkinsKey = "";
+let _lastDnsProvKey = "";
+let _lastLogsKey = "";
+let _lastDnsQKey = "";
 
 function t(k) {
   const lang = (STATE && STATE.settings && STATE.settings.appLanguage) || "TR";
@@ -1353,6 +1361,9 @@ function renderLogs() {
     if (q && !(item.message || "").toLowerCase().includes(q) && !(item.timestamp || "").includes(q)) return false;
     return true;
   });
+  const logsKey = JSON.stringify([LOG_FILTER, q, logs.length, logs[0]?.timestamp, logs[0]?.message, STATE.settings.appLanguage]);
+  if (logsKey === _lastLogsKey) return;
+  _lastLogsKey = logsKey;
   const box = document.getElementById("logsContainer");
   if (!logs.length) {
     box.innerHTML = `<div class="empty-state">
@@ -1380,6 +1391,9 @@ function renderLiveDns() {
   const all = [...(STATE.dnsQueries || [])].reverse();
   const list = all.filter(item => !q || (item.domain || "").toLowerCase().includes(q) || (item.outcome || "").toLowerCase().includes(q));
   document.getElementById("dnsCountLabel").textContent = `${list.length} / ${all.length}`;
+  const dnsKey = JSON.stringify([q, list.length, list[0]?.timestamp, list[0]?.domain, STATE.settings.appLanguage]);
+  if (dnsKey === _lastDnsQKey) return;
+  _lastDnsQKey = dnsKey;
   const box = document.getElementById("dnsContainer");
   if (!list.length) {
     box.innerHTML = `<div class="empty-state">
@@ -1468,47 +1482,58 @@ function renderState(s) {
   document.getElementById("swSysProxy").checked = !!st.systemProxy;
   document.getElementById("swHubAutoAdapt").checked = !!st.autoAdaptNetwork;
 
-  // Tab 2: Profiles
-  const plist = document.getElementById("profilesList");
-  plist.innerHTML = (s.profiles || []).map(p => {
-    const active = p.id === st.selectedProfileId;
-    const shownArgs = p.isCustom ? st.customProfileArgs : p.args;
-    return `<div class="profile-card ${active ? "active" : ""}" onclick="selectProfile('${p.id}')">
-      <div class="profile-head">
-        <div>
-          <div class="profile-name">${escHtml(p.name)}</div>
-          <div class="profile-sub">${escHtml(p.subtitle)}</div>
+  // Tab 2: Profiles (diff-guarded to prevent 2s hover/scroll flicker)
+  const profKey = JSON.stringify([st.selectedProfileId, st.customProfileArgs, (s.profiles || []).length]);
+  if (profKey !== _lastProfilesKey) {
+    _lastProfilesKey = profKey;
+    const plist = document.getElementById("profilesList");
+    plist.innerHTML = (s.profiles || []).map(p => {
+      const active = p.id === st.selectedProfileId;
+      const shownArgs = p.isCustom ? st.customProfileArgs : p.args;
+      return `<div class="profile-card ${active ? "active" : ""}" onclick="selectProfile('${p.id}')">
+        <div class="profile-head">
+          <div>
+            <div class="profile-name">${escHtml(p.name)}</div>
+            <div class="profile-sub">${escHtml(p.subtitle)}</div>
+          </div>
+          <div class="radio-dot"></div>
         </div>
-        <div class="radio-dot"></div>
-      </div>
-      <div class="profile-args">${escHtml(shownArgs)}</div>
-    </div>`;
-  }).join("");
+        <div class="profile-args">${escHtml(shownArgs)}</div>
+      </div>`;
+    }).join("");
+  }
 
   if (!CUSTOM_ARGS_DIRTY) {
     document.getElementById("txtCustomArgs").value = st.customProfileArgs || "-s 1+s -o 1";
   }
 
-  // Tab 3: Skins
-  document.getElementById("skinSwatches").innerHTML = SKINS.map(sk => `
-    <button class="swatch ${st.accentSkin === sk.id ? "active" : ""}" onclick="patchSetting({accentSkin:'${sk.id}'})">
-      <span class="swatch-dot" style="background:${sk.color}"></span>
-      <span>${sk.name}</span>
-    </button>
-  `).join("");
+  // Tab 3: Skins (diff-guarded)
+  if (st.accentSkin !== _lastSkinsKey) {
+    _lastSkinsKey = st.accentSkin;
+    document.getElementById("skinSwatches").innerHTML = SKINS.map(sk => `
+      <button class="swatch ${st.accentSkin === sk.id ? "active" : ""}" onclick="patchSetting({accentSkin:'${sk.id}'})">
+        <span class="swatch-dot" style="background:${sk.color}"></span>
+        <span>${sk.name}</span>
+      </button>
+    `).join("");
+  }
 
-  // DNS Settings
+  // DNS Settings (diff-guarded)
   document.getElementById("swDoh").checked = !!st.dohEnabled;
-  document.getElementById("dnsProviderList").innerHTML = (s.dnsProviders || []).map(d => {
-    const sel = st.dnsProviderId === d.id;
-    return `<div class="diag-row" style="cursor:pointer;border-color:${sel ? 'var(--accent)' : 'var(--border)'};background:${sel ? 'var(--accent-soft)' : 'var(--surface-2)'}" onclick="patchSetting({dnsProviderId:'${d.id}',dohEnabled:true})">
-      <div>
-        <div style="font-weight:600;font-size:13px">${escHtml(d.name)}</div>
-        <div style="font-size:11px;color:var(--text-2)">${escHtml(d.description)}</div>
-      </div>
-      <span class="badge ${sel ? 'accent' : 'neutral'}">${sel ? '✓' : 'Seç'}</span>
-    </div>`;
-  }).join("");
+  const dnsProvKey = JSON.stringify([st.dnsProviderId, st.appLanguage]);
+  if (dnsProvKey !== _lastDnsProvKey) {
+    _lastDnsProvKey = dnsProvKey;
+    document.getElementById("dnsProviderList").innerHTML = (s.dnsProviders || []).map(d => {
+      const sel = st.dnsProviderId === d.id;
+      return `<div class="diag-row" style="cursor:pointer;border-color:${sel ? 'var(--accent)' : 'var(--border)'};background:${sel ? 'var(--accent-soft)' : 'var(--surface-2)'}" onclick="patchSetting({dnsProviderId:'${d.id}',dohEnabled:true})">
+        <div>
+          <div style="font-weight:600;font-size:13px">${escHtml(d.name)}</div>
+          <div style="font-size:11px;color:var(--text-2)">${escHtml(d.description || d.subtitle || '')}</div>
+        </div>
+        <span class="badge ${sel ? 'accent' : 'neutral'}">${sel ? '✓' : 'Seç'}</span>
+      </div>`;
+    }).join("");
+  }
   document.getElementById("customDohRow").style.display = st.dnsProviderId === "custom" ? "flex" : "none";
   if (!CUSTOM_DOH_DIRTY) document.getElementById("inpCustomDoh").value = st.customDohUrl || "";
 
@@ -1903,7 +1928,7 @@ function openDnsModal() {
       <div class="profile-head">
         <div>
           <div class="profile-name">${escHtml(d.name)}</div>
-          <div class="profile-sub">${escHtml(d.description)}</div>
+          <div class="profile-sub">${escHtml(d.description || d.subtitle || '')}</div>
         </div>
         <div class="radio-dot"></div>
       </div>
@@ -1962,6 +1987,14 @@ async function doImportJson() {
     closeModal();
     showToast("Yapılandırma içe aktarıldı");
   } catch (e) { showToast("İçe aktarma hatası: " + e.message); }
+}
+
+async function quitApp() {
+  try {
+    showToast("OpenDPI kapatılıyor...");
+    await api("/api/quit", "POST");
+    setTimeout(() => window.close(), 250);
+  } catch (e) {}
 }
 
 // Track dirty fields so 2s polling doesn't overwrite user typing
