@@ -485,21 +485,29 @@ class LocalDohServer:
 
     def _prewarm(self) -> None:
         warm_hosts = [
+            "discord.com",
+            "gateway.discord.gg",
+            "cdn.discordapp.com",
+            "updates.discord.com",
             "www.roblox.com",
             "apis.roblox.com",
             "gamejoin.roblox.com",
-            "auth.roblox.com",
-            "discord.com",
-            "gateway.discord.gg",
             "www.instagram.com",
+            "www.youtube.com",
         ]
-        for host in warm_hosts:
+        # Warm TLS keep-alive + RAM cache in parallel so first browser/game click is instant!
+        def _warm_one(h: str) -> None:
             if not self._running:
                 return
             try:
-                self.resolve_wire(build_dns_a_query(host), record_feed=False)
+                self.resolve_wire(build_dns_a_query(h), record_feed=False)
             except Exception:
                 pass
+
+        for host in warm_hosts:
+            if not self._running:
+                return
+            self._executor.submit(_warm_one, host)
 
     def _query_hedged(self, query: bytes) -> Optional[bytes]:
         if self.fallback_url == self.doh_url:

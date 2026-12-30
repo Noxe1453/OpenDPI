@@ -52,6 +52,7 @@ class SystemProxyManager:
                         ["gsettings", "set", "org.gnome.system.proxy", "use-same-proxy", "false"],
                         ["gsettings", "set", "org.gnome.system.proxy.socks", "host", host],
                         ["gsettings", "set", "org.gnome.system.proxy.socks", "port", str(socks_port)],
+                        ["gsettings", "set", "org.gnome.system.proxy.http", "enabled", "true"],
                         ["gsettings", "set", "org.gnome.system.proxy.http", "host", host],
                         ["gsettings", "set", "org.gnome.system.proxy.http", "port", str(http_port)],
                         ["gsettings", "set", "org.gnome.system.proxy.https", "host", host],
@@ -139,6 +140,13 @@ class SystemProxyManager:
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
                 )
+                if mode == "none":
+                    subprocess.run(
+                        ["gsettings", "set", "org.gnome.system.proxy.http", "enabled", "false"],
+                        check=False,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                    )
             kwrite = shutil.which("kwriteconfig6") or shutil.which("kwriteconfig5")
             if kwrite and self._prev_kde_type is not None:
                 subprocess.run(

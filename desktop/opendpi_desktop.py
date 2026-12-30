@@ -267,16 +267,27 @@ class HttpToSocksBridge:
 
     @staticmethod
     def _relay(a: socket.socket, b: socket.socket) -> None:
+        """Full-duplex relay with clean TCP half-close so HTTP/1.1, HTTP/2 & WebSockets never truncate."""
+        active = [a, b]
         try:
-            while True:
-                r, _, _ = select.select([a, b], [], [], 180)
+            while active:
+                r, _, _ = select.select(active, [], [], 180)
                 if not r:
                     break
                 for s in r:
-                    data = s.recv(32768)
+                    peer = b if s is a else a
+                    try:
+                        data = s.recv(65536)
+                    except OSError:
+                        data = b""
                     if not data:
-                        return
-                    (b if s is a else a).sendall(data)
+                        active.remove(s)
+                        try:
+                            peer.shutdown(socket.SHUT_WR)
+                        except OSError:
+                            pass
+                        continue
+                    peer.sendall(data)
         except Exception:
             pass
         finally:
@@ -1384,7 +1395,9 @@ def main() -> None:
 
     trim_memory()
 
-    if not headless and not start_in_tray:
+    if start_in_tray:
+        threading.Timer(0.3, ENGINE.start).start()
+    elif not headless:
         threading.Timer(0.2, lambda: open_app_window(url)).start()
 
     try:
