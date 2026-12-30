@@ -179,6 +179,21 @@ class SystemProxyManager:
                 pass
 
 
+def get_local_lan_ip() -> Optional[str]:
+    """Detects local LAN IPv4 address (zero network packets sent) for optional LAN Proxy Sharing."""
+    import socket
+
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("1.1.1.1", 80))
+            ip = s.getsockname()[0]
+            if ip and not ip.startswith("127."):
+                return ip
+    except Exception:
+        pass
+    return None
+
+
 def get_current_wifi_ssid() -> Optional[str]:
     """Detects active Wi-Fi SSID on Linux (nmcli/iwgetid) and Windows (netsh)."""
     try:

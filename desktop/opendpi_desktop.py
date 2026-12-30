@@ -56,6 +56,7 @@ from os_integration import (
     ensure_linux_desktop_entry,
     generate_qr_svg,
     get_current_wifi_ssid,
+    get_local_lan_ip,
     get_running_processes_blob,
     set_os_autostart,
 )
@@ -131,6 +132,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "excludedDomains": list(DEFAULT_EXCLUDED_DOMAINS),
     "listenPort": 10808,
     "systemProxy": True,
+    "lanShareEnabled": False,
+    "autoAdaptNetwork": False,
     "autoStartOnBoot": False,
     "appTriggerEnabled": False,
     "appTriggerAutoStop": False,
@@ -199,13 +202,13 @@ class HttpToSocksBridge:
         self._srv: Optional[socket.socket] = None
         self._running = False
 
-    def start(self, preferred_port: int = 0) -> int:
+    def start(self, preferred_port: int = 0, bind_host: str = "127.0.0.1") -> int:
         srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
-            srv.bind(("127.0.0.1", preferred_port))
+            srv.bind((bind_host, preferred_port))
         except OSError:
-            srv.bind(("127.0.0.1", 0))
+            srv.bind((bind_host, 0))
         srv.listen(128)
         srv.settimeout(0.5)
         self._srv = srv
@@ -393,6 +396,7 @@ class OpenDpiDesktopEngine:
         self.live_ping_ms: Optional[int] = None
         self.current_wifi_ssid: Optional[str] = get_current_wifi_ssid()
         self._last_wifi_ssid: Optional[str] = self.current_wifi_ssid
+        self._last_net_sig: tuple[str, str] = (self.current_wifi_ssid or "", get_local_lan_ip() or "")
         self._started_by_trigger = False
         self._left_trigger_since: float = 0.0
         self._watchdog_restarts = 0
@@ -432,8 +436,15 @@ class OpenDpiDesktopEngine:
                 return p
         return PROFILES[0]
 
-    def _build_ciadpi_cmd(self, binary: Path, port: int, raw_args: str, excluded_domains: list[str]) -> list[str]:
-        cmd = [str(binary), "-i", "127.0.0.1", "-p", str(port), "-c", "512", "-b", "16384", "-z", "1"]
+    def _build_ciadpi_cmd(
+        self,
+        binary: Path,
+        port: int,
+        raw_args: str,
+        excluded_domains: list[str],
+        bind_host: str = "127.0.0.1",
+    ) -> list[str]:
+        cmd = [str(binary), "-i", bind_host, "-p", str(port), "-c", "512", "-b", "16384", "-z", "1"]
         cleaned_ex = sorted({n for d in excluded_domains if (n := normalize_domain(d))})
         if cleaned_ex:
             self._excluded_file.write_text("\n".join(cleaned_ex), encoding="utf-8")
@@ -493,7 +504,14 @@ class OpenDpiDesktopEngine:
                 doh_port = self.doh_server.start(preferred_port=0)
 
             # 2. Launch native ciadpi with OPENDPI_DOH_PORT hook
-            cmd = self._build_ciadpi_cmd(binary, socks_port, raw_args, self.settings.get("excludedDomains", []))
+            bind_host = "0.0.0.0" if self.settings.get("lanShareEnabled", False) else "127.0.0.1"
+            cmd = self._build_ciadpi_cmd(
+                binary,
+                socks_port,
+                raw_args,
+                self.settings.get("excludedDomains", []),
+                bind_host=bind_host,
+            )
             env = os.environ.copy()
             if doh_port > 0:
                 env["OPENDPI_DOH_PORT"] = str(doh_port)
@@ -521,7 +539,7 @@ class OpenDpiDesktopEngine:
                     return {"error": out.strip() or "Failed to start ciadpi", **self.get_state()}
 
                 self.http_bridge = HttpToSocksBridge(socks_port)
-                http_port = self.http_bridge.start(preferred_port=socks_port + 1)
+                http_port = self.http_bridge.start(preferred_port=socks_port + 1, bind_host=bind_host)
 
                 self.active_socks_port = socks_port
                 self.active_http_port = http_port
@@ -532,10 +550,12 @@ class OpenDpiDesktopEngine:
                 self._left_trigger_since = 0.0
                 self.current_wifi_ssid = get_current_wifi_ssid()
                 self._last_wifi_ssid = self.current_wifi_ssid
+                self._last_net_sig = (self.current_wifi_ssid or "", get_local_lan_ip() or "")
 
                 if triggered_by:
                     self.log(f"Akıllı Tetikleyici: '{triggered_by}' algılandı → OpenDPI başlatıldı.")
-                self.log(f"OpenDPI aktif! Profil: {profile['name']} (SOCKS5 :{socks_port}, HTTP :{http_port})")
+                lan_note = f" • LAN Açık ({get_local_lan_ip() or '0.0.0.0'})" if bind_host == "0.0.0.0" else ""
+                self.log(f"OpenDPI aktif! Profil: {profile['name']} (SOCKS5 :{socks_port}, HTTP :{http_port}{lan_note})")
 
                 if self.settings.get("systemProxy", True):
                     self.proxy_mgr.enable("127.0.0.1", socks_port, http_port, self.log)
@@ -641,6 +661,7 @@ class OpenDpiDesktopEngine:
             "excludedDomains",
             "listenPort",
             "systemProxy",
+            "lanShareEnabled",
         }
         restart_needed = False
         with self.lock:
@@ -807,22 +828,32 @@ class OpenDpiDesktopEngine:
                 if self.is_running() and tick % 2 == 0:
                     self._probe_ping_once()
 
-                # 3. Trusted Wi-Fi SSID auto-pause check every ~6 seconds
+                # 3. Network change check: Trusted Wi-Fi Auto-Pause + Optional Smart Auto-Adapt (Wi-Fi / Hotspot / USB)
                 if tick % 2 == 0:
                     ssid = get_current_wifi_ssid()
+                    lan_ip = get_local_lan_ip()
                     self.current_wifi_ssid = ssid
-                    if (
-                        self.is_running()
-                        and self.settings.get("trustedWifiEnabled")
-                        and self.settings.get("trustedWifiSsids")
-                        and ssid
-                        and ssid.lower() != (self._last_wifi_ssid or "").lower()
-                    ):
+                    net_sig = (ssid or "", lan_ip or "")
+                    ssid_changed = bool(ssid and ssid.lower() != (self._last_wifi_ssid or "").lower())
+                    net_changed = net_sig != self._last_net_sig and any(net_sig)
+                    if ssid_changed:
                         self._last_wifi_ssid = ssid
-                        trusted = [x.lower() for x in self.settings.get("trustedWifiSsids", [])]
-                        if ssid.lower() in trusted:
-                            self.log(f"Güvenilir Wi-Fi algılandı ({ssid}) → OpenDPI otomatik duraklatılıyor.")
-                            self.stop()
+                    if net_changed:
+                        self._last_net_sig = net_sig
+                        if (
+                            ssid_changed
+                            and self.is_running()
+                            and self.settings.get("trustedWifiEnabled")
+                            and self.settings.get("trustedWifiSsids")
+                        ):
+                            trusted = [x.lower() for x in self.settings.get("trustedWifiSsids", [])]
+                            if ssid and ssid.lower() in trusted:
+                                self.log(f"Güvenilir Wi-Fi algılandı ({ssid}) → OpenDPI otomatik duraklatılıyor.")
+                                self.stop()
+                                continue
+                        if self.is_running() and self.settings.get("autoAdaptNetwork"):
+                            label = ssid or lan_ip or "Yeni Ağ"
+                            threading.Thread(target=self._auto_adapt_for_network, args=(label,), daemon=True).start()
 
                 # 4. App-Triggered Auto-Start & 8s Auto-Stop
                 if self.settings.get("appTriggerEnabled"):
@@ -1042,6 +1073,124 @@ class OpenDpiDesktopEngine:
         results.sort(key=lambda x: (-x["passedCount"], x["averageLatencyMs"] or 999999))
         return results
 
+    def _auto_adapt_for_network(self, label: str) -> None:
+        """Instantly refreshes DoH/sockets on Wi-Fi/Hotspot change and auto-switches profile if blocked."""
+        try:
+            if not self.is_running():
+                return
+            self.log(f"Ağ değişimi algılandı ({label}) → bağlantılar otomatik yenileniyor...")
+            if self.doh_server:
+                self.doh_server.refresh_connections()
+            self._probe_ping_once()
+            port = self.active_socks_port
+            if port <= 0:
+                return
+            probe = self._probe_target("Discord", "https://discord.com/api/v10/gateway", port)
+            if probe["reachable"]:
+                self.log(f"Yeni ağ ({label}) hazır — mevcut profil doğrulandı ({probe['latencyMs']} ms).")
+                return
+            self.log(f"Yeni ağda ({label}) mevcut profil engellendi, en hızlı profil seçiliyor...", "WARN")
+            ranked = self.benchmark_profiles()
+            best = next((r for r in ranked if r["passedCount"] > 0), None)
+            if best and best["profileId"] != self.settings.get("selectedProfileId"):
+                self.log(
+                    f"Akıllı Ağ Adaptasyonu: '{best['profileName']}' uygulandı ({best['passedCount']}/{best['totalCount']}, {best['averageLatencyMs']} ms)."
+                )
+                self.update_settings({"selectedProfileId": best["profileId"]})
+        except Exception:
+            pass
+
+    def run_jitter_test(self, samples: int = 8) -> dict[str, Any]:
+        """Measures Direct ISP vs OpenDPI latency, jitter (RFC 3550 mean |Δ|) & packet loss."""
+        def measure_tcp(host: str, port: int, count: int) -> dict[str, Any]:
+            rtts: list[int] = []
+            lost = 0
+            for _ in range(count):
+                t0 = time.perf_counter()
+                try:
+                    s = socket.create_connection((host, port), timeout=1.5)
+                    rtts.append(max(1, int((time.perf_counter() - t0) * 1000)))
+                    s.close()
+                except Exception:
+                    lost += 1
+                time.sleep(0.06)
+            return self._summarize_rtts(rtts, lost, count)
+
+        def measure_socks(url: str, socks_port: int, count: int) -> dict[str, Any]:
+            rtts: list[int] = []
+            lost = 0
+            if shutil.which("curl"):
+                cmd = [
+                    "curl", "-sS", "-I", "--max-time", "4",
+                    "--socks5-hostname", f"127.0.0.1:{socks_port}",
+                    "-w", "OPENDPI_J %{http_code} %{time_starttransfer}\n",
+                ]
+                for _ in range(count):
+                    cmd.extend(["-o", os.devnull, url])
+                try:
+                    res = subprocess.run(cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=18)
+                    for line in res.stdout.splitlines():
+                        if not line.startswith("OPENDPI_J "):
+                            continue
+                        parts = line.split()
+                        if len(parts) == 3 and 200 <= int(parts[1]) < 500:
+                            rtts.append(max(1, int(float(parts[2]) * 1000)))
+                        else:
+                            lost += 1
+                except Exception:
+                    lost = count
+            if len(rtts) + lost < count:
+                lost = count - len(rtts)
+            # Drop first cold TLS handshake if we have >=3 samples so jitter reflects true steady-state RTT
+            steady = rtts[1:] if len(rtts) >= 3 else rtts
+            return self._summarize_rtts(steady, lost, count)
+
+        direct_isp = measure_tcp("1.1.1.1", 443, samples)
+        opendpi_stats = (
+            measure_socks("https://discord.com/api/v10/gateway", self.active_socks_port, samples)
+            if self.is_running() and self.active_socks_port > 0
+            else None
+        )
+
+        # Plain-Turkish root-cause verdict
+        if direct_isp["lossPercent"] >= 20 or direct_isp["jitterMs"] >= 35:
+            verdict = "İSS hattında dalgalanma / paket kaybı var (OpenDPI kaynaklı değil)."
+            status = "WARN"
+        elif opendpi_stats is None:
+            verdict = f"Direkt İSS hattı stabil ({direct_isp['avgMs']} ms, ±{direct_isp['jitterMs']} ms jitter)."
+            status = "OK"
+        elif opendpi_stats["lossPercent"] >= 25:
+            verdict = "OpenDPI bağlantısında kayıp var — Profil değiştirmeyi veya Tazele butonunu deneyin."
+            status = "ERROR"
+        elif opendpi_stats["jitterMs"] <= 20 and opendpi_stats["lossPercent"] == 0:
+            verdict = f"Mükemmel (Oyun İçin İdeal) — Discord {opendpi_stats['avgMs']} ms, ±{opendpi_stats['jitterMs']} ms jitter, %0 kayıp."
+            status = "OK"
+        else:
+            verdict = f"İyi — Discord {opendpi_stats['avgMs']} ms, ±{opendpi_stats['jitterMs']} ms jitter, %{opendpi_stats['lossPercent']} kayıp."
+            status = "OK"
+
+        return {
+            "directIsp": direct_isp,
+            "openDpiDiscord": opendpi_stats,
+            "verdict": verdict,
+            "status": status,
+        }
+
+    @staticmethod
+    def _summarize_rtts(rtts: list[int], lost: int, total: int) -> dict[str, Any]:
+        if not rtts:
+            return {"minMs": 0, "avgMs": 0, "maxMs": 0, "jitterMs": 0, "lossPercent": 100}
+        diffs = [abs(rtts[i] - rtts[i - 1]) for i in range(1, len(rtts))]
+        jitter = int(round(sum(diffs) / len(diffs))) if diffs else 0
+        loss_pct = int(round((lost / max(1, total)) * 100))
+        return {
+            "minMs": min(rtts),
+            "avgMs": int(round(sum(rtts) / len(rtts))),
+            "maxMs": max(rtts),
+            "jitterMs": jitter,
+            "lossPercent": min(100, max(0, loss_pct)),
+        }
+
     def get_state(self) -> dict[str, Any]:
         with self.lock:
             running = self.is_running()
@@ -1058,6 +1207,7 @@ class OpenDpiDesktopEngine:
                 "livePingMs": self.live_ping_ms,
                 "pingHistory": list(self.ping_history),
                 "currentWifiSsid": self.current_wifi_ssid,
+                "lanIp": get_local_lan_ip(),
                 "systemProxyActive": self.proxy_mgr.is_applied,
                 "settings": dict(self.settings),
                 "profiles": PROFILES,
@@ -1153,6 +1303,8 @@ class DesktopHandler(BaseHTTPRequestHandler):
                 self._send_json({"results": ENGINE.run_diagnostics(str(body.get("customSite", "")))})
             elif self.path == "/api/compare":
                 self._send_json({"results": ENGINE.run_before_after()})
+            elif self.path == "/api/jitter":
+                self._send_json(ENGINE.run_jitter_test())
             elif self.path == "/api/benchmark-profiles":
                 self._send_json({"results": ENGINE.benchmark_profiles()})
             elif self.path == "/api/benchmark-dns":

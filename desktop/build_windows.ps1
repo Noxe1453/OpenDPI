@@ -48,5 +48,9 @@ if ($PackageExe) {
         --add-data "$DesktopDir\ui;ui" `
         --add-data "$DesktopDir\assets;assets" `
         --add-data "$BinDir\ciadpi.exe;bin" `
+        --hidden-import doh_server `
+        --hidden-import os_integration `
+        --hidden-import tray_icon `
+        --hidden-import ui_window `
         "$DesktopDir\opendpi_desktop.py"
 }

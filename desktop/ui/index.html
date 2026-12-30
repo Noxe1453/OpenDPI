@@ -659,6 +659,22 @@
           <span class="slider"></span>
         </label>
       </div>
+
+      <div class="row-item static">
+        <div class="row-left">
+          <div class="row-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+          </div>
+          <div class="row-text">
+            <div class="row-label" data-i18n="autoAdaptLabel">Ağ Değişince Oto Yenile (Wi-Fi / Hotspot)</div>
+            <div class="row-sub" data-i18n="autoAdaptShort">Ağ değişince soketleri tazeler ve gerekirse profili uyarlar</div>
+          </div>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="swHubAutoAdapt" onchange="patchSetting({autoAdaptNetwork:this.checked})" />
+          <span class="slider"></span>
+        </label>
+      </div>
     </div>
 
     <!-- Collapsible Access & Ping Test -->
@@ -674,6 +690,7 @@
         <div class="seg-bar" style="margin-top:8px">
           <button class="seg-btn active" id="diagModeLive" onclick="setDiagMode('live')" data-i18n="diagLive">Canlı Test</button>
           <button class="seg-btn" id="diagModeCompare" onclick="setDiagMode('compare')" data-i18n="diagCompare">Önce / Sonra</button>
+          <button class="seg-btn" id="diagModeJitter" onclick="setDiagMode('jitter')" data-i18n="diagJitter">Jitter / Kayıp</button>
         </div>
         <div class="input-row" id="diagCustomRow">
           <input class="inp" id="inpCustomSite" placeholder="Özel site ekle (örn. x.com)" />
@@ -681,6 +698,9 @@
         </div>
         <div id="diagCompareBar" style="display:none;margin-top:10px">
           <button class="btn primary" style="width:100%" id="btnRunCompare" onclick="runCompare()" data-i18n="runCompare">Direkt vs OpenDPI Karşılaştır</button>
+        </div>
+        <div id="diagJitterBar" style="display:none;margin-top:10px">
+          <button class="btn primary" style="width:100%" id="btnRunJitter" onclick="runJitter()" data-i18n="runJitter">Jitter & Paket Kaybı Ölç (İSS vs OpenDPI)</button>
         </div>
         <div class="diag-list" id="diagResults"></div>
       </div>
@@ -893,6 +913,50 @@
           <button class="btn soft sm" onclick="addManualWifi()" data-i18n="add">Ekle</button>
         </div>
         <div class="chips" id="wifiChips"></div>
+        <div class="row-item static" style="margin-top:8px;border-top:1px solid var(--border);padding-top:10px">
+          <div class="row-text">
+            <div class="row-label" data-i18n="autoAdaptLabel">Akıllı Ağ Adaptasyonu</div>
+            <div class="row-sub" data-i18n="autoAdaptSub">Wi-Fi değiştiğinde mevcut profil engellenirse 5 sn'de en hızlısına geçer</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="swAutoAdapt" onchange="patchSetting({autoAdaptNetwork:this.checked})" />
+            <span class="slider"></span>
+          </label>
+        </div>
+      </div>
+    </div>
+
+    <!-- Accordion: Optional LAN Gateway -->
+    <div class="acc-item" id="accLan">
+      <button class="acc-head" onclick="toggleAcc('accLan')">
+        <div class="card-title">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg>
+          <span data-i18n="accLan">Ev Ağı Geçidi (LAN Paylaşımı)</span>
+        </div>
+        <span class="acc-chev">▾</span>
+      </button>
+      <div class="acc-body">
+        <div class="row-item static">
+          <div class="row-text">
+            <div class="row-label" data-i18n="lanEnable">Yerel Ağda Paylaş (İsteğe Bağlı)</div>
+            <div class="row-sub" data-i18n="lanEnableSub">PS5, Xbox, Smart TV ve iPhone cihazlarını PC üzerinden bağlar (0 MB ek RAM)</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="swLanShare" onchange="patchSetting({lanShareEnabled:this.checked})" />
+            <span class="slider"></span>
+          </label>
+        </div>
+        <div id="lanInfoBox" style="display:none;margin-top:8px;padding:10px 12px;border-radius:12px;background:var(--surface-2);border:1px solid var(--accent-border)">
+          <div style="font-size:11.5px;color:var(--text-2);margin-bottom:6px" data-i18n="lanHint">Diğer cihazın Wi-Fi → Manuel Proxy ayarına aşağıdaki adresi gir:</div>
+          <div class="flex-between" style="margin-bottom:5px">
+            <span style="font-family:var(--mono);font-size:12.5px;font-weight:700" id="lanHttpAddr">-</span>
+            <button class="btn soft xs" onclick="copyLanAddr('http')">HTTP Kopyala</button>
+          </div>
+          <div class="flex-between">
+            <span style="font-family:var(--mono);font-size:12.5px;font-weight:700" id="lanSocksAddr">-</span>
+            <button class="btn xs" onclick="copyLanAddr('socks')">SOCKS5 Kopyala</button>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -1047,8 +1111,15 @@ const I18N = {
     quickModes: "Hızlı Modlar", modeStd: "Standart", modeGame: "Oyun", modePriv: "Reklamsız",
     activeProfile: "DPI Profili", activeDns: "Şifreli DNS (DoH)",
     sysProxy: "Sistem Proxy'sini Otomatik Ayarla",
-    diagTitle: "Erişim & Ping Testi", diagLive: "Canlı Test", diagCompare: "Önce / Sonra",
+    diagTitle: "Erişim & Ping Testi", diagLive: "Canlı Test", diagCompare: "Önce / Sonra", diagJitter: "Jitter / Kayıp",
     runTest: "Test Et", testing: "Ölçülüyor...", runCompare: "Direkt vs OpenDPI Karşılaştır",
+    runJitter: "Jitter & Paket Kaybı Ölç (İSS vs OpenDPI)",
+    autoAdaptLabel: "Ağ Değişince Oto Yenile (Wi-Fi / Hotspot)",
+    autoAdaptShort: "Ağ değişince soketleri tazeler ve gerekirse profili uyarlar",
+    autoAdaptSub: "Wi-Fi / hotspot değiştiğinde soketleri tazeler, engellenirse en hızlı profile geçer",
+    accLan: "Ev Ağı Geçidi (LAN Paylaşımı)", lanEnable: "Yerel Ağda Paylaş (İsteğe Bağlı)",
+    lanEnableSub: "PS5, Xbox, Smart TV ve iPhone cihazlarını PC üzerinden bağlar (0 MB ek RAM)",
+    lanHint: "Diğer cihazın Wi-Fi → Manuel Proxy ayarına aşağıdaki adresi gir:",
     autoBenchTitle: "Otomatik Ağ Testi", findBest: "En İyisini Bul",
     autoBenchSub: "Tüm profilleri Discord, Roblox ve Cloudflare üzerinde canlı test edip en hızlısını sıralar.",
     profilesHdr: "Seçilebilir DPI Profilleri",
@@ -1097,8 +1168,15 @@ const I18N = {
     quickModes: "Quick Modes", modeStd: "Standard", modeGame: "Gaming", modePriv: "Ad-Free",
     activeProfile: "DPI Profile", activeDns: "Encrypted DNS (DoH)",
     sysProxy: "Auto-Configure System Proxy",
-    diagTitle: "Access & Ping Diagnostics", diagLive: "Live Test", diagCompare: "Before / After",
+    diagTitle: "Access & Ping Diagnostics", diagLive: "Live Test", diagCompare: "Before / After", diagJitter: "Jitter / Loss",
     runTest: "Run Test", testing: "Probing...", runCompare: "Compare Direct vs OpenDPI",
+    runJitter: "Measure Jitter & Packet Loss (ISP vs OpenDPI)",
+    autoAdaptLabel: "Auto-Refresh on Network Change (Wi-Fi / Hotspot)",
+    autoAdaptShort: "Refreshes sockets & adapts profile automatically on network switch",
+    autoAdaptSub: "Refreshes sockets on Wi-Fi/hotspot switch and auto-picks fastest profile if blocked",
+    accLan: "Home LAN Gateway (Optional)", lanEnable: "Share on Local Network",
+    lanEnableSub: "Let PS5, Xbox, Smart TV & iPhone route through this PC (0 MB extra RAM)",
+    lanHint: "Enter this address in your other device's Wi-Fi → Manual Proxy settings:",
     autoBenchTitle: "Auto Network Benchmark", findBest: "Find Fastest",
     autoBenchSub: "Tests all curated profiles live against Discord, Roblox & Cloudflare and ranks them.",
     profilesHdr: "Curated DPI Profiles",
@@ -1230,7 +1308,10 @@ function renderSparkline(history) {
   }
   card.style.display = "block";
   const min = Math.min(...history), max = Math.max(...history), last = history[history.length - 1];
-  stats.textContent = `min ${min}ms • ${last}ms • max ${max}ms`;
+  let jSum = 0;
+  for (let i = 1; i < history.length; i++) jSum += Math.abs(history[i] - history[i - 1]);
+  const jit = Math.round(jSum / Math.max(1, history.length - 1));
+  stats.textContent = `min ${min}ms • ${last}ms • ±${jit}ms jitter`;
   const w = 320, h = 48, pad = 5;
   const span = Math.max(10, max - min);
   const pts = history.map((v, i) => {
@@ -1385,6 +1466,7 @@ function renderState(s) {
   document.getElementById("hubProfileName").textContent = curProf ? curProf.name : st.selectedProfileId;
   document.getElementById("hubDnsName").textContent = st.dohEnabled ? (curDns ? curDns.name : st.dnsProviderId) : "Sistem DNS (DoH Kapalı)";
   document.getElementById("swSysProxy").checked = !!st.systemProxy;
+  document.getElementById("swHubAutoAdapt").checked = !!st.autoAdaptNetwork;
 
   // Tab 2: Profiles
   const plist = document.getElementById("profilesList");
@@ -1447,6 +1529,21 @@ function renderState(s) {
   ).join("");
 
   document.getElementById("swTrustedWifi").checked = !!st.trustedWifiEnabled;
+  document.getElementById("swAutoAdapt").checked = !!st.autoAdaptNetwork;
+  document.getElementById("swLanShare").checked = !!st.lanShareEnabled;
+  const lanBox = document.getElementById("lanInfoBox");
+  if (st.lanShareEnabled) {
+    lanBox.style.display = "block";
+    const ip = s.lanIp || "192.168.1.x";
+    const hp = s.activeHttpPort > 0 ? s.activeHttpPort : ((st.listenPort || 10808) + 1);
+    const sp = s.activeSocksPort > 0 ? s.activeSocksPort : (st.listenPort || 10808);
+    document.getElementById("lanHttpAddr").textContent = `HTTP/HTTPS: ${ip}:${hp}`;
+    document.getElementById("lanSocksAddr").textContent = `SOCKS5: ${ip}:${sp}`;
+    window._lanHttp = `${ip}:${hp}`;
+    window._lanSocks = `${ip}:${sp}`;
+  } else {
+    lanBox.style.display = "none";
+  }
   document.getElementById("wifiCurrentSub").textContent = s.currentWifiSsid
     ? `Bağlı Wi-Fi: ${s.currentWifiSsid}`
     : "Wi-Fi SSID algılanmadı (Ethernet veya bağlı değil)";
@@ -1613,14 +1710,54 @@ async function removeWifi(ssid) {
   renderState(await api("/api/trusted-wifi/remove", "POST", { ssid }));
 }
 
-// Diagnostics & Before/After
+// Diagnostics, Before/After & Jitter/Loss
 function setDiagMode(mode) {
   DIAG_MODE = mode;
   document.getElementById("diagModeLive").classList.toggle("active", mode === "live");
   document.getElementById("diagModeCompare").classList.toggle("active", mode === "compare");
+  document.getElementById("diagModeJitter").classList.toggle("active", mode === "jitter");
   document.getElementById("diagCustomRow").style.display = mode === "live" ? "flex" : "none";
   document.getElementById("diagCompareBar").style.display = mode === "compare" ? "block" : "none";
+  document.getElementById("diagJitterBar").style.display = mode === "jitter" ? "block" : "none";
   document.getElementById("diagResults").innerHTML = "";
+}
+
+function copyLanAddr(kind) {
+  const val = kind === "http" ? window._lanHttp : window._lanSocks;
+  if (val && navigator.clipboard) {
+    navigator.clipboard.writeText(val).then(() => showToast(`Kopyalandı: ${val}`)).catch(() => {});
+  }
+}
+
+async function runJitter() {
+  const btn = document.getElementById("btnRunJitter");
+  const box = document.getElementById("diagResults");
+  btn.disabled = true; btn.textContent = t("testing");
+  box.innerHTML = "";
+  try {
+    const res = await api("/api/jitter", "POST");
+    const d = res.directIsp;
+    const o = res.openDpiDiscord;
+    const bdg = res.status === "OK" ? "ok" : (res.status === "WARN" ? "warn" : "err");
+    let html = `
+      <div class="diag-row" style="border-color:var(--accent-border)">
+        <span style="font-size:12px;font-weight:600">${escHtml(res.verdict)}</span>
+        <span class="badge ${bdg}">${escHtml(res.status)}</span>
+      </div>
+      <div class="diag-row">
+        <span style="font-weight:600">Direkt İSS (1.1.1.1)</span>
+        <span class="badge neutral">${d.avgMs}ms • ±${d.jitterMs}ms • %${d.lossPercent} kayıp</span>
+      </div>`;
+    if (o) {
+      html += `
+      <div class="diag-row">
+        <span style="font-weight:600">OpenDPI (Discord)</span>
+        <span class="badge ${o.lossPercent === 0 ? 'ok' : 'warn'}">${o.avgMs}ms • ±${o.jitterMs}ms • %${o.lossPercent} kayıp</span>
+      </div>`;
+    }
+    box.innerHTML = html;
+  } catch (e) { showToast(e.message); }
+  finally { btn.disabled = false; btn.textContent = t("runJitter"); }
 }
 
 async function runDiag() {

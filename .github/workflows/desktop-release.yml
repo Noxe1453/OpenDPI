@@ -14,14 +14,19 @@ jobs:
 
       - name: Compile native Linux ciadpi
         run: |
-          chmod +x desktop/build_ciadpi.sh desktop/run.sh desktop/install_linux.sh
+          chmod +x desktop/build_ciadpi.sh desktop/build_deb.sh desktop/run.sh desktop/install_linux.sh
           ./desktop/build_ciadpi.sh
 
       - name: Verify Python syntax
         run: |
           python3 -m py_compile desktop/doh_server.py desktop/os_integration.py desktop/tray_icon.py desktop/ui_window.py desktop/opendpi_desktop.py
 
-      - name: Package OpenDPI-Desktop-Linux-x64.tar.gz
+      - name: Build OpenDPI-1.0.0-amd64.deb
+        run: |
+          ./desktop/build_deb.sh
+          dpkg-deb --info OpenDPI-1.0.0-amd64.deb
+
+      - name: Package portable OpenDPI-Desktop-Linux-x64.tar.gz
         run: |
           mkdir -p dist/OpenDPI-Desktop
           cp -r desktop/* dist/OpenDPI-Desktop/
@@ -30,7 +35,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: OpenDPI-Desktop-Linux-x64
-          path: OpenDPI-Desktop-Linux-x64.tar.gz
+          path: |
+            OpenDPI-1.0.0-amd64.deb
+            OpenDPI-Desktop-Linux-x64.tar.gz
 
   build-windows:
     runs-on: windows-latest
@@ -47,7 +54,14 @@ jobs:
         run: |
           python -m py_compile desktop\doh_server.py desktop\os_integration.py desktop\tray_icon.py desktop\ui_window.py desktop\opendpi_desktop.py
 
-      - name: Package OpenDPI-Desktop-Windows-x64.zip
+      - name: Build optional standalone OpenDPI-Desktop-1.0.0.exe
+        shell: pwsh
+        run: |
+          python -m pip install --quiet pyinstaller
+          .\desktop\build_windows.ps1 -PackageExe
+          Move-Item -Force dist\OpenDPI-Desktop.exe OpenDPI-Desktop-1.0.0.exe
+
+      - name: Package portable OpenDPI-Desktop-Windows-x64.zip
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist\OpenDPI-Desktop | Out-Null
@@ -57,4 +71,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: OpenDPI-Desktop-Windows-x64
-          path: OpenDPI-Desktop-Windows-x64.zip
+          path: |
+            OpenDPI-Desktop-1.0.0.exe
+            OpenDPI-Desktop-Windows-x64.zip
