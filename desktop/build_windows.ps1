@@ -18,7 +18,8 @@ $Sources = @(
     "desync.c",
     "packets.c",
     "conev.c",
-    "mpool.c"
+    "mpool.c",
+    "win_service.c"
 ) | ForEach-Object { Join-Path $ByeDpiDir $_ }
 
 $OutExe = Join-Path $BinDir "ciadpi.exe"
@@ -33,7 +34,7 @@ if (Get-Command gcc -ErrorAction SilentlyContinue) {
 }
 
 Write-Host "[OpenDPI] Compiling native Windows ciadpi.exe with $Compiler..."
-& $Compiler -O2 -std=gnu11 @Sources -o $OutExe -lws2_32
+& $Compiler -O2 -std=gnu11 @Sources -o $OutExe -lws2_32 -lmswsock
 if ($LASTEXITCODE -ne 0) {
     throw "Compilation failed with exit code $LASTEXITCODE"
 }
