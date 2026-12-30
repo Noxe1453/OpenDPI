@@ -37,7 +37,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Optional
 
-BASE_DIR = Path(__file__).resolve().parent
+BASE_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
 
@@ -210,21 +210,29 @@ class HttpToSocksBridge:
         except OSError:
             srv.bind((bind_host, 0))
         srv.listen(128)
-        srv.settimeout(0.5)
+        srv.settimeout(0.15)
         self._srv = srv
         self.bound_port = srv.getsockname()[1]
         self._running = True
-        threading.Thread(target=self._accept_loop, name="opendpi-http-bridge", daemon=True).start()
+        self._accept_thread = threading.Thread(target=self._accept_loop, name="opendpi-http-bridge", daemon=True)
+        self._accept_thread.start()
         return self.bound_port
 
     def stop(self) -> None:
         self._running = False
         if self._srv is not None:
             try:
+                self._srv.shutdown(socket.SHUT_RDWR)
+            except Exception:
+                pass
+            try:
                 self._srv.close()
             except Exception:
                 pass
             self._srv = None
+        t = getattr(self, "_accept_thread", None)
+        if t is not None and t.is_alive():
+            t.join(timeout=0.35)
         self.bound_port = -1
 
     def _accept_loop(self) -> None:

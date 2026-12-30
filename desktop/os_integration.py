@@ -318,8 +318,11 @@ def set_os_autostart(enabled: bool, base_dir: Path) -> bool:
                 winreg.KEY_WRITE,
             )
             if enabled:
-                pyw = shutil.which("pythonw") or sys.executable
-                cmd = f'"{pyw}" -O "{base_dir / "opendpi_desktop.py"}" --tray'
+                if getattr(sys, "frozen", False):
+                    cmd = f'"{sys.executable}" --tray'
+                else:
+                    pyw = shutil.which("pythonw") or sys.executable
+                    cmd = f'"{pyw}" -O "{base_dir / "opendpi_desktop.py"}" --tray'
                 winreg.SetValueEx(key, "OpenDPI", 0, winreg.REG_SZ, cmd)
             else:
                 try:
