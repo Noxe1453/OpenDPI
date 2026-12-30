@@ -201,6 +201,7 @@ class HttpToSocksBridge:
         self.bound_port: int = -1
         self._srv: Optional[socket.socket] = None
         self._running = False
+        self._sem = threading.BoundedSemaphore(96)
 
     def start(self, preferred_port: int = 0, bind_host: str = "127.0.0.1") -> int:
         srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -239,11 +240,20 @@ class HttpToSocksBridge:
         while self._running and self._srv is not None:
             try:
                 conn, _ = self._srv.accept()
-                threading.Thread(target=self._handle_client, args=(conn,), daemon=True).start()
+                if not self._sem.acquire(blocking=False):
+                    conn.close()
+                    continue
+                threading.Thread(target=self._handle_client_guarded, args=(conn,), daemon=True).start()
             except socket.timeout:
                 continue
             except OSError:
                 break
+
+    def _handle_client_guarded(self, conn: socket.socket) -> None:
+        try:
+            self._handle_client(conn)
+        finally:
+            self._sem.release()
 
     def _dial_socks5(self, host: str, port: int) -> socket.socket:
         u = socket.create_connection(("127.0.0.1", self.socks_port), timeout=10)
@@ -402,9 +412,9 @@ class OpenDpiDesktopEngine:
         self.dns_queries: deque[dict[str, Any]] = deque(maxlen=80)
         self.ping_history: deque[int] = deque(maxlen=24)
         self.live_ping_ms: Optional[int] = None
-        self.current_wifi_ssid: Optional[str] = get_current_wifi_ssid()
-        self._last_wifi_ssid: Optional[str] = self.current_wifi_ssid
-        self._last_net_sig: tuple[str, str] = (self.current_wifi_ssid or "", get_local_lan_ip() or "")
+        self.current_wifi_ssid: Optional[str] = None
+        self._last_wifi_ssid: Optional[str] = None
+        self._last_net_sig: tuple[str, str] = ("", "")
         self._started_by_trigger = False
         self._left_trigger_since: float = 0.0
         self._watchdog_restarts = 0

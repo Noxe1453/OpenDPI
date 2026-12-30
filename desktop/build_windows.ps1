@@ -34,7 +34,7 @@ if (Get-Command gcc -ErrorAction SilentlyContinue) {
 }
 
 Write-Host "[OpenDPI] Compiling native Windows ciadpi.exe with $Compiler..."
-& $Compiler -O2 -std=gnu11 @Sources -o $OutExe -lws2_32 -lmswsock
+& $Compiler -O2 -s -std=gnu11 @Sources -o $OutExe -lws2_32 -lmswsock -static-libgcc
 if ($LASTEXITCODE -ne 0) {
     throw "Compilation failed with exit code $LASTEXITCODE"
 }

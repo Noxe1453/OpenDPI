@@ -406,7 +406,7 @@ class _DohConnectionPool:
 
 
 class LocalDohServer:
-    MAX_CACHE_ENTRIES = 4096
+    MAX_CACHE_ENTRIES = 1024
     STALE_GRACE_SEC = 600.0
     HEDGE_DELAY_SEC = 0.11
 
@@ -433,6 +433,8 @@ class LocalDohServer:
         self._fallback_pool = _DohConnectionPool(self.fallback_url)
         self._cache: dict[tuple[str, int, int], tuple[bytes, float, float]] = {}
         self._cache_lock = threading.Lock()
+        self._inflight: dict[tuple[str, int, int], tuple[threading.Event, list[Optional[bytes]]]] = {}
+        self._inflight_lock = threading.Lock()
         self._executor = ThreadPoolExecutor(max_workers=12, thread_name_prefix="doh")
         self._udp_sock: Optional[socket.socket] = None
         self._running = False
@@ -571,7 +573,33 @@ class LocalDohServer:
                         self.on_dns_query(qname, "CACHED", 0)
                     return rewrite_txid(resp_bytes, query)
 
-            resp = self._query_hedged(query)
+            # Singleflight deduplication: coalesce concurrent identical DNS lookups into 1 DoH request
+            leader = False
+            with self._inflight_lock:
+                flight = self._inflight.get(key)
+                if flight is None:
+                    flight = (threading.Event(), [None])
+                    self._inflight[key] = flight
+                    leader = True
+
+            if not leader:
+                flight[0].wait(timeout=2.5)
+                resp = flight[1][0]
+                elapsed_ms = max(1, int((time.perf_counter() - t0) * 1000))
+                if resp is not None and len(resp) >= 12:
+                    if record_feed and self.on_dns_query:
+                        self.on_dns_query(qname, "CACHED", elapsed_ms)
+                    return rewrite_txid(resp, query)
+                return build_error_response(query, rcode=2)
+
+            try:
+                resp = self._query_hedged(query)
+                flight[1][0] = resp
+            finally:
+                with self._inflight_lock:
+                    self._inflight.pop(key, None)
+                flight[0].set()
+
             elapsed_ms = max(1, int((time.perf_counter() - t0) * 1000))
             if resp is not None and len(resp) >= 12:
                 self._store(key, resp)

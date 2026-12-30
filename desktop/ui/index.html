@@ -2003,7 +2003,8 @@ document.getElementById("inpCustomDoh").addEventListener("input", () => { CUSTOM
 document.getElementById("inpPort").addEventListener("input", () => { PORT_DIRTY = true; });
 
 pollState();
-setInterval(pollState, 2000);
+setInterval(() => { if (!document.hidden) pollState(); }, 2000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) pollState(); });
 </script>
 </body>
 </html>
