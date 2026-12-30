@@ -35,7 +35,7 @@ class SystemProxyManager:
     def is_applied(self) -> bool:
         return self._applied
 
-    def enable(self, host: str, port: int, log_fn: Callable[[str, str], None]) -> None:
+    def enable(self, host: str, socks_port: int, http_port: int, log_fn: Callable[[str, str], None]) -> None:
         if self._applied:
             return
         if IS_LINUX:
@@ -49,14 +49,15 @@ class SystemProxyManager:
                     ).strip().strip("'")
                     self._prev_gnome_mode = cur
                     cmds = [
-                        ["gsettings", "set", "org.gnome.system.proxy", "mode", "manual"],
+                        ["gsettings", "set", "org.gnome.system.proxy", "use-same-proxy", "false"],
                         ["gsettings", "set", "org.gnome.system.proxy.socks", "host", host],
-                        ["gsettings", "set", "org.gnome.system.proxy.socks", "port", str(port)],
+                        ["gsettings", "set", "org.gnome.system.proxy.socks", "port", str(socks_port)],
                         ["gsettings", "set", "org.gnome.system.proxy.http", "host", host],
-                        ["gsettings", "set", "org.gnome.system.proxy.http", "port", str(port)],
+                        ["gsettings", "set", "org.gnome.system.proxy.http", "port", str(http_port)],
                         ["gsettings", "set", "org.gnome.system.proxy.https", "host", host],
-                        ["gsettings", "set", "org.gnome.system.proxy.https", "port", str(port)],
+                        ["gsettings", "set", "org.gnome.system.proxy.https", "port", str(http_port)],
                         ["gsettings", "set", "org.gnome.system.proxy", "ignore-hosts", "['localhost', '127.0.0.0/8', '::1']"],
+                        ["gsettings", "set", "org.gnome.system.proxy", "mode", "manual"],
                     ]
                     for c in cmds:
                         subprocess.run(c, check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -74,16 +75,16 @@ class SystemProxyManager:
                         stderr=subprocess.DEVNULL,
                     ).strip() or "0"
                     subprocess.run([kwrite, "--file", "kioslaverc", "--group", "Proxy Settings", "--key", "ProxyType", "1"], check=False)
-                    subprocess.run([kwrite, "--file", "kioslaverc", "--group", "Proxy Settings", "--key", "socksProxy", f"socks://{host} {port}"], check=False)
-                    subprocess.run([kwrite, "--file", "kioslaverc", "--group", "Proxy Settings", "--key", "httpProxy", f"http://{host} {port}"], check=False)
-                    subprocess.run([kwrite, "--file", "kioslaverc", "--group", "Proxy Settings", "--key", "httpsProxy", f"http://{host} {port}"], check=False)
+                    subprocess.run([kwrite, "--file", "kioslaverc", "--group", "Proxy Settings", "--key", "socksProxy", f"socks://{host} {socks_port}"], check=False)
+                    subprocess.run([kwrite, "--file", "kioslaverc", "--group", "Proxy Settings", "--key", "httpProxy", f"http://{host} {http_port}"], check=False)
+                    subprocess.run([kwrite, "--file", "kioslaverc", "--group", "Proxy Settings", "--key", "httpsProxy", f"http://{host} {http_port}"], check=False)
                     applied_any = True
                 except Exception:
                     pass
 
             if applied_any:
                 self._applied = True
-                log_fn(f"Linux Sistem Proxy aktif edildi ({host}:{port})", "INFO")
+                log_fn(f"Linux Sistem Proxy aktif edildi (HTTP :{http_port}, SOCKS5 :{socks_port})", "INFO")
         elif IS_WINDOWS:
             try:
                 import ctypes
@@ -110,7 +111,7 @@ class SystemProxyManager:
                     "ProxyServer",
                     0,
                     winreg.REG_SZ,
-                    f"http={host}:{port};https={host}:{port};socks={host}:{port}",
+                    f"http={host}:{http_port};https={host}:{http_port};socks={host}:{socks_port}",
                 )
                 winreg.SetValueEx(key, "ProxyOverride", 0, winreg.REG_SZ, "localhost;127.*;<local>")
                 winreg.CloseKey(key)
@@ -121,7 +122,7 @@ class SystemProxyManager:
                 internet_set_option(0, 37, 0, 0)  # INTERNET_OPTION_REFRESH
 
                 self._applied = True
-                log_fn(f"Windows Sistem Proxy aktif edildi ({host}:{port})", "INFO")
+                log_fn(f"Windows Sistem Proxy aktif edildi (HTTP :{http_port}, SOCKS5 :{socks_port})", "INFO")
             except Exception as e:
                 log_fn(f"Windows proxy ayarlanamadı: {e}", "WARN")
 

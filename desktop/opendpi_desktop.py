@@ -19,10 +19,12 @@ import gc
 import json
 import os
 import platform
+import select
 import shlex
 import shutil
 import signal
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -177,13 +179,179 @@ def find_free_port(preferred: int = 0) -> int:
     if preferred > 0:
         try:
             with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
                 s.bind(("127.0.0.1", preferred))
                 return s.getsockname()[1]
         except OSError:
             pass
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         s.bind(("127.0.0.1", 0))
         return s.getsockname()[1]
+
+
+class HttpToSocksBridge:
+    """Ultra-lightweight local HTTP/HTTPS CONNECT proxy forwarding to ciadpi SOCKS5 (remote DoH + DPI)."""
+
+    def __init__(self, socks_port: int) -> None:
+        self.socks_port = socks_port
+        self.bound_port: int = -1
+        self._srv: Optional[socket.socket] = None
+        self._running = False
+
+    def start(self, preferred_port: int = 0) -> int:
+        srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            srv.bind(("127.0.0.1", preferred_port))
+        except OSError:
+            srv.bind(("127.0.0.1", 0))
+        srv.listen(128)
+        srv.settimeout(0.5)
+        self._srv = srv
+        self.bound_port = srv.getsockname()[1]
+        self._running = True
+        threading.Thread(target=self._accept_loop, name="opendpi-http-bridge", daemon=True).start()
+        return self.bound_port
+
+    def stop(self) -> None:
+        self._running = False
+        if self._srv is not None:
+            try:
+                self._srv.close()
+            except Exception:
+                pass
+            self._srv = None
+        self.bound_port = -1
+
+    def _accept_loop(self) -> None:
+        while self._running and self._srv is not None:
+            try:
+                conn, _ = self._srv.accept()
+                threading.Thread(target=self._handle_client, args=(conn,), daemon=True).start()
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+
+    def _dial_socks5(self, host: str, port: int) -> socket.socket:
+        u = socket.create_connection(("127.0.0.1", self.socks_port), timeout=10)
+        try:
+            u.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        except OSError:
+            pass
+        u.sendall(b"\x05\x01\x00")
+        if u.recv(2) != b"\x05\x00":
+            u.close()
+            raise OSError("SOCKS5 greeting failed")
+        hb = host.encode("utf-8")
+        u.sendall(b"\x05\x01\x00\x03" + bytes([len(hb)]) + hb + struct.pack("!H", port))
+        hdr = b""
+        while len(hdr) < 4:
+            chunk = u.recv(4 - len(hdr))
+            if not chunk:
+                u.close()
+                raise OSError("SOCKS5 reply EOF")
+            hdr += chunk
+        if hdr[1] != 0:
+            u.close()
+            raise OSError(f"SOCKS5 connect error {hdr[1]}")
+        atyp = hdr[3]
+        to_read = 6 if atyp == 1 else (18 if atyp == 4 else (u.recv(1)[0] + 2 if atyp == 3 else 0))
+        while to_read > 0:
+            chunk = u.recv(to_read)
+            if not chunk:
+                break
+            to_read -= len(chunk)
+        return u
+
+    @staticmethod
+    def _relay(a: socket.socket, b: socket.socket) -> None:
+        try:
+            while True:
+                r, _, _ = select.select([a, b], [], [], 180)
+                if not r:
+                    break
+                for s in r:
+                    data = s.recv(32768)
+                    if not data:
+                        return
+                    (b if s is a else a).sendall(data)
+        except Exception:
+            pass
+        finally:
+            for s in (a, b):
+                try:
+                    s.close()
+                except Exception:
+                    pass
+
+    def _handle_client(self, c: socket.socket) -> None:
+        try:
+            try:
+                c.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            except OSError:
+                pass
+            c.settimeout(15)
+            req = b""
+            while b"\r\n\r\n" not in req and len(req) < 16384:
+                chunk = c.recv(4096)
+                if not chunk:
+                    c.close()
+                    return
+                req += chunk
+            head_end = req.find(b"\r\n\r\n")
+            if head_end < 0:
+                c.close()
+                return
+            first_line = req[: req.find(b"\r\n")].decode("latin1")
+            parts = first_line.split()
+            if len(parts) < 3:
+                c.close()
+                return
+            method, target, version = parts[0].upper(), parts[1], parts[2]
+            c.settimeout(None)
+
+            if method == "CONNECT":
+                if ":" in target:
+                    host, p_str = target.rsplit(":", 1)
+                    port = int(p_str)
+                else:
+                    host, port = target, 443
+                host = host.strip("[]")
+                u = self._dial_socks5(host, port)
+                c.sendall(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+                leftover = req[head_end + 4 :]
+                if leftover:
+                    u.sendall(leftover)
+                self._relay(c, u)
+            else:
+                # Plain HTTP proxy request: GET http://host:port/path HTTP/1.1
+                from urllib.parse import urlsplit
+
+                parsed = urlsplit(target)
+                host = parsed.hostname or ""
+                port = parsed.port or 80
+                if not host:
+                    c.sendall(b"HTTP/1.1 400 Bad Request\r\n\r\n")
+                    c.close()
+                    return
+                path = parsed.path or "/"
+                if parsed.query:
+                    path += "?" + parsed.query
+                u = self._dial_socks5(host, port)
+                rest = req[req.find(b"\r\n") + 2 :]
+                u.sendall(f"{method} {path} {version}\r\n".encode("latin1") + rest)
+                self._relay(c, u)
+        except Exception:
+            try:
+                c.sendall(b"HTTP/1.1 502 Bad Gateway\r\n\r\n")
+            except Exception:
+                pass
+            try:
+                c.close()
+            except Exception:
+                pass
 
 
 def resolve_effective_doh_url(provider_id: str, custom_url: str) -> str:
@@ -201,8 +369,10 @@ class OpenDpiDesktopEngine:
         self.settings = load_settings()
         self.proc: Optional[subprocess.Popen[str]] = None
         self.doh_server: Optional[LocalDohServer] = None
+        self.http_bridge: Optional[HttpToSocksBridge] = None
         self.connected_since: Optional[float] = None
         self.active_socks_port: int = -1
+        self.active_http_port: int = -1
         self.active_doh_port: int = -1
         self.blocked_ads_count: int = 0
         self.proxy_mgr = SystemProxyManager()
@@ -339,7 +509,11 @@ class OpenDpiDesktopEngine:
                     self.log(f"ciadpi başlatılamadı: {out.strip()}", "ERROR")
                     return {"error": out.strip() or "Failed to start ciadpi", **self.get_state()}
 
+                self.http_bridge = HttpToSocksBridge(socks_port)
+                http_port = self.http_bridge.start(preferred_port=socks_port + 1)
+
                 self.active_socks_port = socks_port
+                self.active_http_port = http_port
                 self.active_doh_port = doh_port
                 self.connected_since = time.time()
                 self._watchdog_restarts = 0
@@ -350,10 +524,10 @@ class OpenDpiDesktopEngine:
 
                 if triggered_by:
                     self.log(f"Akıllı Tetikleyici: '{triggered_by}' algılandı → OpenDPI başlatıldı.")
-                self.log(f"OpenDPI aktif! Profil: {profile['name']} (127.0.0.1:{socks_port} SOCKS5 + HTTP)")
+                self.log(f"OpenDPI aktif! Profil: {profile['name']} (SOCKS5 :{socks_port}, HTTP :{http_port})")
 
                 if self.settings.get("systemProxy", True):
-                    self.proxy_mgr.enable("127.0.0.1", socks_port, self.log)
+                    self.proxy_mgr.enable("127.0.0.1", socks_port, http_port, self.log)
 
                 threading.Thread(target=self._probe_ping_once, daemon=True).start()
                 self._notify_tray()
@@ -383,10 +557,14 @@ class OpenDpiDesktopEngine:
                     except Exception:
                         pass
                 self.proc = None
+            if self.http_bridge is not None:
+                self.http_bridge.stop()
+                self.http_bridge = None
             if self.doh_server is not None:
                 self.doh_server.stop()
                 self.doh_server = None
             self.active_socks_port = -1
+            self.active_http_port = -1
             self.active_doh_port = -1
             self.connected_since = None
             self.live_ping_ms = None
@@ -863,6 +1041,7 @@ class OpenDpiDesktopEngine:
                 "connected": running,
                 "uptimeSec": uptime,
                 "activeSocksPort": self.active_socks_port,
+                "activeHttpPort": self.active_http_port,
                 "activeDohPort": self.active_doh_port,
                 "blockedAdsCount": self.blocked_ads_count,
                 "livePingMs": self.live_ping_ms,

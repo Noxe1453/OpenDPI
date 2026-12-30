@@ -1350,9 +1350,10 @@ function renderState(s) {
   document.getElementById("orbUptime").textContent = fmtUptime(s.uptimeSec || 0);
   document.getElementById("heroTitle").textContent = s.connected ? t("heroOn") : t("heroOff");
   if (s.connected) {
+    const httpPart = s.activeHttpPort > 0 ? ` • HTTP :${s.activeHttpPort}` : "";
     const dohPart = s.activeDohPort > 0 ? ` • DoH :${s.activeDohPort}` : "";
     const proxyPart = s.systemProxyActive ? " • SysProxy" : "";
-    document.getElementById("heroMeta").textContent = `127.0.0.1:${s.activeSocksPort}${dohPart}${proxyPart}`;
+    document.getElementById("heroMeta").textContent = `SOCKS5 :${s.activeSocksPort}${httpPart}${dohPart}${proxyPart}`;
   } else {
     document.getElementById("heroMeta").textContent = t("heroOffSub");
   }
