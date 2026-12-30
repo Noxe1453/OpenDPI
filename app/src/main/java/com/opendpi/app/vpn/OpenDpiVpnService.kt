@@ -202,13 +202,17 @@ class OpenDpiVpnService : VpnService() {
             // 2. Write excluded domains file (trusted/banking sites bypass DPI untouched via -H <file> -A n)
             val excludedFilePath = writeExcludedDomainsFile(settings.excludedDomains)
 
-            // 3. Start ByeDPI native engine
+            // 3. Start ByeDPI native engine (optional LAN Share binds 0.0.0.0 so other devices on Wi-Fi/Hotspot can connect)
+            val bindHost = if (settings.lanShareEnabled) "0.0.0.0" else "127.0.0.1"
             val nativeArgs = DpiProfiles.buildNativeArgs(
-                listenHost = "127.0.0.1",
+                listenHost = bindHost,
                 listenPort = socksPort,
                 profileArgs = effectiveArgs,
                 excludedDomainsFilePath = excludedFilePath
             )
+            if (settings.lanShareEnabled) {
+                VpnStateManager.log("Ev Ağı Geçidi (LAN Paylaşımı) aktif: 0.0.0.0:$socksPort (SOCKS5).")
+            }
             VpnStateManager.log("ByeDPI argümanları: ${nativeArgs.joinToString(" ")}")
 
             val rc = ByeDpiNative.nativeStart(nativeArgs)
@@ -554,6 +558,36 @@ class OpenDpiVpnService : VpnService() {
                     stopTunnel()
                     startTunnel()
                     return@launch
+                }
+            }
+
+            if (settings.autoAdaptNetwork) {
+                VpnStateManager.log("Ağ değişti (${newKind.label}) → otomatik yenileme & erişim doğrulaması yapılıyor...")
+                val dohUrl = DnsProviders.resolveEffectiveUrl(settings.dnsProviderId, settings.customDohUrl)
+                val check = DiagnosticsTester.runLiveAccessTest(
+                    dohUrlFallback = dohUrl,
+                    onProgress = {}
+                )
+                val discordOk = check.firstOrNull { it.name == "Discord" }?.reachable == true
+                if (!discordOk) {
+                    VpnStateManager.log("Yeni ağda mevcut profil engellendi — en hızlı profil otomatik aranıyor...", "WARN")
+                    stopTunnel()
+                    val ranked = ProfileTester.testAllProfiles(
+                        dnsProviderId = settings.dnsProviderId,
+                        customDohUrl = settings.customDohUrl,
+                        onProgress = {}
+                    )
+                    val best = ranked.firstOrNull { it.passedCount > 0 }
+                    if (best != null && best.profileId != settings.selectedProfileId) {
+                        preferencesRepository.setSelectedProfile(best.profileId)
+                        VpnStateManager.log(
+                            "Akıllı Ağ Adaptasyonu: '${best.profileName}' uygulandı (${best.passedCount}/${best.totalCount}, ${best.averageLatencyMs} ms)."
+                        )
+                    }
+                    startTunnel()
+                    return@launch
+                } else {
+                    VpnStateManager.log("Yeni ağ (${newKind.label}) doğrulandı — bağlantı tazelendi.")
                 }
             }
 

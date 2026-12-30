@@ -147,6 +147,7 @@ import com.opendpi.app.model.DnsProviders
 import com.opendpi.app.model.DnsQueryLog
 import com.opendpi.app.model.DnsQueryOutcome
 import com.opendpi.app.model.DpiProfiles
+import com.opendpi.app.model.JitterDiagnosticsResult
 import com.opendpi.app.model.LogEntry
 import com.opendpi.app.model.NetworkKind
 import com.opendpi.app.model.ProfileTestResult
@@ -190,6 +191,9 @@ fun OpenDpiApp(
     val isRunningDiagnostics by viewModel.isRunningDiagnostics.collectAsState()
     val beforeAfterResults by viewModel.beforeAfterResults.collectAsState()
     val isRunningComparison by viewModel.isRunningComparison.collectAsState()
+    val jitterResult by viewModel.jitterResult.collectAsState()
+    val isRunningJitter by viewModel.isRunningJitter.collectAsState()
+    val localLanIp by viewModel.localLanIp.collectAsState()
     val dnsBenchmarks by viewModel.dnsBenchmarks.collectAsState()
     val isBenchmarkingDns by viewModel.isBenchmarkingDns.collectAsState()
     val installedApps by viewModel.installedApps.collectAsState()
@@ -318,6 +322,8 @@ fun OpenDpiApp(
                     isRunningDiagnostics = isRunningDiagnostics,
                     beforeAfterResults = beforeAfterResults,
                     isRunningComparison = isRunningComparison,
+                    jitterResult = jitterResult,
+                    isRunningJitter = isRunningJitter,
                     onToggleVpn = onToggleVpn,
                     onRefreshConnection = viewModel::refreshConnection,
                     onQuickPickProfile = { showProfileSheet = true },
@@ -328,7 +334,9 @@ fun OpenDpiApp(
                         viewModel.runProfileAutoTest()
                     },
                     onRunLiveAccessTest = viewModel::runLiveAccessTest,
-                    onRunBeforeAfter = viewModel::runBeforeAfterComparison
+                    onRunBeforeAfter = viewModel::runBeforeAfterComparison,
+                    onRunJitterTest = viewModel::runJitterTest,
+                    onAutoAdaptToggle = viewModel::setAutoAdaptNetwork
                 )
                 1 -> ProfilesScreen(
                     strings = strings,
@@ -383,6 +391,9 @@ fun OpenDpiApp(
                     onAddTrustedWifi = viewModel::addTrustedWifiSsid,
                     onRemoveTrustedWifi = viewModel::removeTrustedWifiSsid,
                     onAddCurrentWifi = viewModel::addCurrentWifiToTrusted,
+                    localLanIp = localLanIp,
+                    onLanShareToggle = viewModel::setLanShareEnabled,
+                    onAutoAdaptToggle = viewModel::setAutoAdaptNetwork,
                     onIpv6Toggle = viewModel::setIpv6Enabled,
                     onAutoStartToggle = viewModel::setAutoStartOnBoot,
                     onReopenOnboarding = { viewModel.setOnboardingCompleted(false) },
@@ -754,6 +765,8 @@ private fun ConnectScreen(
     isRunningDiagnostics: Boolean,
     beforeAfterResults: List<BeforeAfterTargetResult>,
     isRunningComparison: Boolean,
+    jitterResult: JitterDiagnosticsResult?,
+    isRunningJitter: Boolean,
     onToggleVpn: () -> Unit,
     onRefreshConnection: () -> Unit,
     onQuickPickProfile: () -> Unit,
@@ -761,7 +774,9 @@ private fun ConnectScreen(
     onApplyScenario: (QuickScenarioMode) -> Unit,
     onStartAutoTest: () -> Unit,
     onRunLiveAccessTest: (String) -> Unit,
-    onRunBeforeAfter: () -> Unit
+    onRunBeforeAfter: () -> Unit,
+    onRunJitterTest: () -> Unit,
+    onAutoAdaptToggle: (Boolean) -> Unit
 ) {
     val palette = LocalOpenDpiPalette.current
     val haptic = LocalHapticFeedback.current
@@ -770,12 +785,12 @@ private fun ConnectScreen(
         vpnState.status == ConnectionStatus.STOPPING
 
     var customSite by remember { mutableStateOf("") }
-    var compareMode by remember { mutableStateOf(false) }
+    var diagMode by remember { mutableStateOf(0) } // 0 = live, 1 = before/after, 2 = jitter/loss
     var diagnosticsExpanded by remember { mutableStateOf(false) }
     var elapsedSeconds by remember { mutableLongStateOf(0L) }
 
-    LaunchedEffect(diagnosticResults.isNotEmpty(), beforeAfterResults.isNotEmpty()) {
-        if (diagnosticResults.isNotEmpty() || beforeAfterResults.isNotEmpty()) {
+    LaunchedEffect(diagnosticResults.isNotEmpty(), beforeAfterResults.isNotEmpty(), jitterResult != null) {
+        if (diagnosticResults.isNotEmpty() || beforeAfterResults.isNotEmpty() || jitterResult != null) {
             diagnosticsExpanded = true
         }
     }
@@ -1348,21 +1363,27 @@ private fun ConnectScreen(
                         ) {
                             AppleSegmentButton(
                                 label = strings.diagnosticsLiveMode,
-                                selected = !compareMode,
-                                onClick = { compareMode = false },
+                                selected = diagMode == 0,
+                                onClick = { diagMode = 0 },
                                 modifier = Modifier.weight(1f)
                             )
                             AppleSegmentButton(
                                 label = strings.diagnosticsCompareMode,
-                                selected = compareMode,
-                                onClick = { compareMode = true },
+                                selected = diagMode == 1,
+                                onClick = { diagMode = 1 },
+                                modifier = Modifier.weight(1f)
+                            )
+                            AppleSegmentButton(
+                                label = if (isTr) "Jitter / Kayıp" else "Jitter / Loss",
+                                selected = diagMode == 2,
+                                onClick = { diagMode = 2 },
                                 modifier = Modifier.weight(1f)
                             )
                         }
 
                         Spacer(modifier = Modifier.height(12.dp))
 
-                        if (!compareMode) {
+                        if (diagMode == 0) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1448,7 +1469,7 @@ private fun ConnectScreen(
                                     }
                                 }
                             }
-                        } else {
+                        } else if (diagMode == 1) {
                             Button(
                                 onClick = onRunBeforeAfter,
                                 enabled = !isRunningComparison,
@@ -1519,7 +1540,88 @@ private fun ConnectScreen(
                                     }
                                 }
                             }
+                        } else {
+                            Button(
+                                onClick = onRunJitterTest,
+                                enabled = !isRunningJitter,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = palette.accentSolid,
+                                    contentColor = palette.accentOnSolid
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(46.dp)
+                                    .applePressFeedback(pressedScale = 0.97f),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                if (isRunningJitter) {
+                                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = palette.accentOnSolid)
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(strings.measuringText, fontWeight = FontWeight.Bold)
+                                } else {
+                                    Text(
+                                        if (isTr) "Jitter & Paket Kaybı Ölç (İSS vs OpenDPI)" else "Measure Jitter & Loss (ISP vs OpenDPI)",
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+
+                            if (jitterResult != null) {
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = palette.accentContainer,
+                                    border = BorderStroke(0.75.dp, palette.accentSolid.copy(alpha = 0.45f)),
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Text(
+                                        text = jitterResult.verdict,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = palette.textPrimary,
+                                        modifier = Modifier.padding(12.dp)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(if (isTr) "Direkt İSS (1.1.1.1)" else "Direct ISP (1.1.1.1)", color = palette.textPrimary, style = MaterialTheme.typography.bodySmall)
+                                    Text(
+                                        "${jitterResult.directIsp.avgMs} ms • ±${jitterResult.directIsp.jitterMs} ms • %${jitterResult.directIsp.lossPercent}",
+                                        color = palette.textSecondary,
+                                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                if (jitterResult.openDpiDiscord != null) {
+                                    HorizontalDivider(color = palette.borderHairline)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text("OpenDPI (Discord)", color = palette.textPrimary, style = MaterialTheme.typography.bodySmall)
+                                        Text(
+                                            "${jitterResult.openDpiDiscord.avgMs} ms • ±${jitterResult.openDpiDiscord.jitterMs} ms • %${jitterResult.openDpiDiscord.lossPercent}",
+                                            color = palette.statusSuccess,
+                                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
                         }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+                        SettingSwitchRow(
+                            title = if (isTr) "Ağ Değişince Oto Yenile (Wi-Fi / Mobil)" else "Auto-Refresh on Network Switch",
+                            subtitle = if (isTr) "Wi-Fi ↔ Mobil/Hotspot geçişinde soketleri tazeler, gerekirse profili uyarlar" else "Refreshes sockets & adapts profile on Wi-Fi/Mobile switch",
+                            checked = settings.autoAdaptNetwork,
+                            onCheckedChange = onAutoAdaptToggle
+                        )
 
                         Spacer(modifier = Modifier.height(10.dp))
                         OutlinedButton(
@@ -1981,6 +2083,9 @@ private fun SettingsScreen(
     onAddTrustedWifi: (String) -> Unit,
     onRemoveTrustedWifi: (String) -> Unit,
     onAddCurrentWifi: () -> Unit,
+    localLanIp: String?,
+    onLanShareToggle: (Boolean) -> Unit,
+    onAutoAdaptToggle: (Boolean) -> Unit,
     onIpv6Toggle: (Boolean) -> Unit,
     onAutoStartToggle: (Boolean) -> Unit,
     onReopenOnboarding: () -> Unit,
@@ -2891,6 +2996,76 @@ private fun SettingsScreen(
                                     label = { Text(ssid, fontSize = 12.sp) },
                                     trailingIcon = { Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(14.dp)) }
                                 )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+                    HorizontalDivider(color = palette.borderHairline)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    SettingSwitchRow(
+                        title = if (isTr) "Ağ Değişince Oto Yenile & Uyum Sağla" else "Auto-Refresh & Adapt on Switch",
+                        subtitle = if (isTr) "Wi-Fi ↔ Mobil/Hotspot geçişinde bağlantıyı tazeler ve gerekirse en hızlı profile geçer" else "Refreshes sockets & switches to fastest profile on network change",
+                        checked = settings.autoAdaptNetwork,
+                        onCheckedChange = onAutoAdaptToggle
+                    )
+                }
+
+                HorizontalDivider(color = palette.borderHairline, modifier = Modifier.padding(vertical = 8.dp))
+
+                // 7. Optional LAN Gateway (Share OpenDPI SOCKS5 to Wi-Fi/Hotspot devices)
+                AccordionRow(
+                    icon = Icons.Rounded.Wifi,
+                    iconTint = palette.accentText,
+                    title = if (isTr) "Ev Ağı Geçidi (LAN Paylaşımı)" else "Home LAN Gateway (Optional)",
+                    badge = if (settings.lanShareEnabled) (if (isTr) "Açık" else "On") else (if (isTr) "Kapalı" else "Off"),
+                    expanded = expandedSection == "lan_share",
+                    onToggle = { expandedSection = if (expandedSection == "lan_share") null else "lan_share" }
+                ) {
+                    SettingSwitchRow(
+                        title = if (isTr) "Yerel Ağda Paylaş (İsteğe Bağlı)" else "Share on Local Network (Optional)",
+                        subtitle = if (isTr) "Aynı Wi-Fi/Hotspot'taki PC, PS5 veya Smart TV bu telefon üzerinden bağlanır (0 MB ek yük)" else "Let PC, PS5 or Smart TV on the same Wi-Fi/Hotspot route via this phone",
+                        checked = settings.lanShareEnabled,
+                        onCheckedChange = onLanShareToggle
+                    )
+                    if (settings.lanShareEnabled) {
+                        val socksAddr = "${localLanIp ?: "192.168.43.1"}:${if (vpnState.activeSocksPort > 0) vpnState.activeSocksPort else 10808}"
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = palette.bgControl,
+                            border = BorderStroke(0.75.dp, palette.accentSolid.copy(alpha = 0.45f)),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (isTr) "SOCKS5 Proxy Adresi" else "SOCKS5 Proxy Address",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = palette.textSecondary
+                                    )
+                                    Text(
+                                        text = socksAddr,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Bold,
+                                        color = palette.accentText
+                                    )
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        clipboard.setText(AnnotatedString(socksAddr))
+                                        onShowBanner(if (isTr) "Kopyalandı: $socksAddr" else "Copied: $socksAddr")
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Text(if (isTr) "Kopyala" else "Copy", fontSize = 12.sp)
+                                }
                             }
                         }
                     }

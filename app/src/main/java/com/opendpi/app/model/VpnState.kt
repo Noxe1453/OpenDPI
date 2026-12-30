@@ -105,6 +105,21 @@ data class DnsBenchmarkResult(
     val latencyMs: Long
 )
 
+data class JitterMetric(
+    val minMs: Long,
+    val avgMs: Long,
+    val maxMs: Long,
+    val jitterMs: Long,
+    val lossPercent: Int
+)
+
+data class JitterDiagnosticsResult(
+    val directIsp: JitterMetric,
+    val openDpiDiscord: JitterMetric?,
+    val verdict: String,
+    val status: String
+)
+
 data class AppSettings(
     val selectedProfileId: String = DpiProfiles.ID_SMART_AUTO,
     val separateMobileProfile: Boolean = false,
@@ -124,6 +139,8 @@ data class AppSettings(
     val appTriggerPackages: Set<String> = emptySet(),
     val trustedWifiEnabled: Boolean = false,
     val trustedWifiSsids: Set<String> = emptySet(),
+    val lanShareEnabled: Boolean = false,
+    val autoAdaptNetwork: Boolean = false,
     val ipv6Enabled: Boolean = false,
     val autoStartOnBoot: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.DARK,

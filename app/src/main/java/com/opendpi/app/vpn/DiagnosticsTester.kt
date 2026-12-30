@@ -7,6 +7,8 @@ import com.opendpi.app.model.DiagnosticTargetResult
 import com.opendpi.app.model.DnsBenchmarkResult
 import com.opendpi.app.model.DnsProviders
 import com.opendpi.app.model.DpiProfiles
+import com.opendpi.app.model.JitterDiagnosticsResult
+import com.opendpi.app.model.JitterMetric
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -412,6 +414,113 @@ object DiagnosticsTester {
             off += rdLen
         }
         return list
+    }
+
+    suspend fun runJitterDiagnostics(
+        dohUrlFallback: String = "https://1.1.1.1/dns-query",
+        samples: Int = 8
+    ): JitterDiagnosticsResult = withContext(Dispatchers.IO) {
+        // 1. Direct ISP RTT/jitter/loss (1.1.1.1:443 — app is excluded from its own VPN)
+        val directRtts = mutableListOf<Long>()
+        var directLost = 0
+        repeat(samples) {
+            val t0 = System.nanoTime()
+            val ok = runCatching {
+                java.net.Socket().use { sock ->
+                    sock.tcpNoDelay = true
+                    sock.connect(InetSocketAddress("1.1.1.1", 443), 1500)
+                }
+                true
+            }.getOrDefault(false)
+            if (ok) {
+                directRtts.add(((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(1L))
+            } else {
+                directLost++
+            }
+            delay(60)
+        }
+        val directMetric = summarizeRtts(directRtts, directLost, samples)
+
+        // 2. OpenDPI (Discord) RTT/jitter/loss if connected
+        val runtime = VpnStateManager.state.value
+        val openDpiMetric = if (runtime.status == ConnectionStatus.CONNECTED && runtime.activeSocksPort > 0) {
+            val tempDoh = if (runtime.activeDohPort <= 0) {
+                LocalDohServer(dohUrl = dohUrlFallback, prewarmOnStart = false)
+            } else null
+            val dnsImpl: Dns = when {
+                runtime.activeDohPort > 0 -> createUdpLocalDns(runtime.activeDohPort)
+                tempDoh != null -> createInProcessDohDns(tempDoh)
+                else -> Dns.SYSTEM
+            }
+            val client = OkHttpClient.Builder()
+                .proxy(Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", runtime.activeSocksPort)))
+                .dns(dnsImpl)
+                .connectTimeout(4, TimeUnit.SECONDS)
+                .readTimeout(4, TimeUnit.SECONDS)
+                .followRedirects(false)
+                .build()
+            val rtts = mutableListOf<Long>()
+            var lost = 0
+            try {
+                val req = Request.Builder()
+                    .url("https://discord.com/api/v10/gateway")
+                    .head()
+                    .header("User-Agent", "OpenDPI/1.0")
+                    .build()
+                repeat(samples) {
+                    val t0 = System.nanoTime()
+                    val ok = runCatching {
+                        client.newCall(req).execute().use { resp -> resp.code in 200..499 }
+                    }.getOrDefault(false)
+                    if (ok) {
+                        rtts.add(((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(1L))
+                    } else {
+                        lost++
+                    }
+                    delay(50)
+                }
+            } finally {
+                tempDoh?.stop()
+            }
+            val steady = if (rtts.size >= 3) rtts.drop(1) else rtts
+            summarizeRtts(steady, lost, samples)
+        } else {
+            null
+        }
+
+        val (verdict, status) = when {
+            directMetric.lossPercent >= 20 || directMetric.jitterMs >= 35 ->
+                "İSS hattında dalgalanma / paket kaybı var (OpenDPI kaynaklı değil)." to "WARN"
+            openDpiMetric == null ->
+                "Direkt İSS hattı stabil (${directMetric.avgMs} ms, ±${directMetric.jitterMs} ms jitter)." to "OK"
+            openDpiMetric.lossPercent >= 25 ->
+                "OpenDPI bağlantısında kayıp var — Profil değiştirmeyi veya Tazele butonunu deneyin." to "ERROR"
+            openDpiMetric.jitterMs <= 20 && openDpiMetric.lossPercent == 0 ->
+                "Mükemmel (Oyun İçin İdeal) — Discord ${openDpiMetric.avgMs} ms, ±${openDpiMetric.jitterMs} ms jitter, %0 kayıp." to "OK"
+            else ->
+                "İyi — Discord ${openDpiMetric.avgMs} ms, ±${openDpiMetric.jitterMs} ms jitter, %${openDpiMetric.lossPercent} kayıp." to "OK"
+        }
+
+        JitterDiagnosticsResult(
+            directIsp = directMetric,
+            openDpiDiscord = openDpiMetric,
+            verdict = verdict,
+            status = status
+        )
+    }
+
+    private fun summarizeRtts(rtts: List<Long>, lost: Int, total: Int): JitterMetric {
+        if (rtts.isEmpty()) return JitterMetric(0L, 0L, 0L, 0L, 100)
+        val diffs = (1 until rtts.size).map { kotlin.math.abs(rtts[it] - rtts[it - 1]) }
+        val jitter = if (diffs.isNotEmpty()) (diffs.sum().toDouble() / diffs.size).toLong() else 0L
+        val loss = ((lost * 100.0) / total.coerceAtLeast(1)).toInt().coerceIn(0, 100)
+        return JitterMetric(
+            minMs = rtts.minOrNull() ?: 0L,
+            avgMs = (rtts.sum().toDouble() / rtts.size).toLong(),
+            maxMs = rtts.maxOrNull() ?: 0L,
+            jitterMs = jitter,
+            lossPercent = loss
+        )
     }
 
     private fun skipName(buf: ByteArray, start: Int, length: Int): Int {

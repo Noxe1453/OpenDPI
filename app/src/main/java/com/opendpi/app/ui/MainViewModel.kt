@@ -24,6 +24,7 @@ import com.opendpi.app.model.DnsBenchmarkResult
 import com.opendpi.app.model.DnsProviders
 import com.opendpi.app.model.DnsQueryLog
 import com.opendpi.app.model.DpiProfiles
+import com.opendpi.app.model.JitterDiagnosticsResult
 import com.opendpi.app.model.LogEntry
 import com.opendpi.app.model.ProfileTestResult
 import com.opendpi.app.model.SplitTunnelMode
@@ -129,6 +130,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _isRunningComparison = MutableStateFlow(false)
     val isRunningComparison: StateFlow<Boolean> = _isRunningComparison.asStateFlow()
+
+    private val _jitterResult = MutableStateFlow<JitterDiagnosticsResult?>(null)
+    val jitterResult: StateFlow<JitterDiagnosticsResult?> = _jitterResult.asStateFlow()
+
+    private val _isRunningJitter = MutableStateFlow(false)
+    val isRunningJitter: StateFlow<Boolean> = _isRunningJitter.asStateFlow()
+
+    private val _localLanIp = MutableStateFlow(detectLocalLanIp())
+    val localLanIp: StateFlow<String?> = _localLanIp.asStateFlow()
 
     private val _dnsBenchmarks = MutableStateFlow<List<DnsBenchmarkResult>>(emptyList())
     val dnsBenchmarks: StateFlow<List<DnsBenchmarkResult>> = _dnsBenchmarks.asStateFlow()
@@ -585,6 +595,48 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _isBenchmarkingDns.value = false
         }
     }
+
+    fun setLanShareEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repo.setLanShareEnabled(enabled)
+            _localLanIp.value = detectLocalLanIp()
+            restartIfConnected()
+        }
+    }
+
+    fun setAutoAdaptNetwork(enabled: Boolean) {
+        viewModelScope.launch {
+            repo.setAutoAdaptNetwork(enabled)
+        }
+    }
+
+    fun runJitterTest() {
+        if (_isRunningJitter.value) return
+        viewModelScope.launch {
+            _isRunningJitter.value = true
+            val dohUrl = DnsProviders.resolveEffectiveUrl(settings.value.dnsProviderId, settings.value.customDohUrl)
+            val result = DiagnosticsTester.runJitterDiagnostics(dohUrlFallback = dohUrl)
+            _jitterResult.value = result
+            VpnStateManager.log("Jitter/Kayıp Testi: ${result.verdict}")
+            _isRunningJitter.value = false
+        }
+    }
+
+    private fun detectLocalLanIp(): String? = runCatching {
+        val ifaces = java.net.NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
+        for (nif in ifaces) {
+            if (!nif.isUp || nif.isLoopback) continue
+            for (addr in nif.inetAddresses.toList()) {
+                if (addr is java.net.Inet4Address && !addr.isLoopbackAddress) {
+                    val host = addr.hostAddress ?: continue
+                    if (host.startsWith("192.168.") || host.startsWith("10.") || host.startsWith("172.")) {
+                        return@runCatching host
+                    }
+                }
+            }
+        }
+        null
+    }.getOrNull()
 
     fun runProfileAutoTest() {
         if (_isTestingProfiles.value) return

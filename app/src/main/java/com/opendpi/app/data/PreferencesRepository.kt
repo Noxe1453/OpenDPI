@@ -43,6 +43,8 @@ class PreferencesRepository(private val context: Context) {
         val APP_TRIGGER_PACKAGES = stringSetPreferencesKey("app_trigger_packages")
         val TRUSTED_WIFI_ENABLED = booleanPreferencesKey("trusted_wifi_enabled")
         val TRUSTED_WIFI_SSIDS = stringSetPreferencesKey("trusted_wifi_ssids")
+        val LAN_SHARE_ENABLED = booleanPreferencesKey("lan_share_enabled")
+        val AUTO_ADAPT_NETWORK = booleanPreferencesKey("auto_adapt_network")
         val IPV6_ENABLED = booleanPreferencesKey("ipv6_enabled")
         val AUTO_START_ON_BOOT = booleanPreferencesKey("auto_start_on_boot")
         val THEME_MODE = stringPreferencesKey("theme_mode")
@@ -87,6 +89,8 @@ class PreferencesRepository(private val context: Context) {
             appTriggerPackages = prefs[Keys.APP_TRIGGER_PACKAGES] ?: emptySet(),
             trustedWifiEnabled = prefs[Keys.TRUSTED_WIFI_ENABLED] ?: false,
             trustedWifiSsids = prefs[Keys.TRUSTED_WIFI_SSIDS] ?: emptySet(),
+            lanShareEnabled = prefs[Keys.LAN_SHARE_ENABLED] ?: false,
+            autoAdaptNetwork = prefs[Keys.AUTO_ADAPT_NETWORK] ?: false,
             ipv6Enabled = prefs[Keys.IPV6_ENABLED] ?: false,
             autoStartOnBoot = prefs[Keys.AUTO_START_ON_BOOT] ?: false,
             themeMode = themeMode,
@@ -230,6 +234,14 @@ class PreferencesRepository(private val context: Context) {
             current.remove(ssid)
             prefs[Keys.TRUSTED_WIFI_SSIDS] = current
         }
+    }
+
+    suspend fun setLanShareEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.LAN_SHARE_ENABLED] = enabled }
+    }
+
+    suspend fun setAutoAdaptNetwork(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.AUTO_ADAPT_NETWORK] = enabled }
     }
 
     suspend fun setIpv6Enabled(enabled: Boolean) {
